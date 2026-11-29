@@ -135,7 +135,7 @@ async function showTab(name) {
   // 合計要先輸入密碼，取消就留在原本的分頁
   if (name === 'fees' && !feePw && !(await askFeePw())) return;
   $$('.tabs > button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
-  $$('#menu button').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name));
+  $$('#menu [data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name));
   $('#menuBtn').classList.toggle('active', ['monthly', 'fees'].includes(name));
   $$('.panel').forEach((p) => (p.hidden = p.id !== `tab-${name}`));
   if (name !== 'fees') store.set('tab', name); // 合計不記住，下次打開網頁不會直接停在合計
@@ -144,7 +144,7 @@ async function showTab(name) {
   if (name === 'monthly') loadMonthly();
   if (name === 'fees') loadFees();
 }
-$$('.tabs > button, #menu button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$$('.tabs > button, #menu [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // ---------- 漢堡選單 ----------
 function closeMenu() { $('#menu').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false'); }
@@ -898,8 +898,9 @@ $('#feeLock').addEventListener('click', () => { feePw = ''; showTab('upload'); }
 
 // ---------- 啟動 ----------
 function renderLots() {
-  $('#lotBar').innerHTML = LOTS.map((l) => `<button type="button" data-lot="${esc(l.id)}" aria-pressed="${l.id === lot}">${esc(l.name)}</button>`).join('');
-  $$('#lotBar button').forEach((b) => b.addEventListener('click', () => selectLot(b.dataset.lot)));
+  $('#lotTitle').textContent = lotName(lot) || '停車進出統計';
+  $('#lotMenu').innerHTML = LOTS.map((l) => `<button type="button" role="menuitemradio" data-lot="${esc(l.id)}" aria-checked="${l.id === lot}">${esc(l.name)}</button>`).join('');
+  $$('#lotMenu button').forEach((b) => b.addEventListener('click', () => { closeMenu(); selectLot(b.dataset.lot); }));
 }
 let started = false;
 function selectLot(id) {

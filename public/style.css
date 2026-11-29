@@ -208,8 +208,11 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .card.filters { position: sticky; top: var(--tabs-h, 46px); z-index: 4; box-shadow: 0 6px 12px -8px rgb(0 0 0 / .35); }
 
 /* 場地選擇 */
-.lotbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; background: var(--card); min-height: 60px; }
-.lotbar button { min-height: 44px; padding: 4px; border: 1px solid var(--line, #8885); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-.lotbar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.menu-label { margin-top: 6px; padding: 12px 14px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+#lotMenu { display: grid; }
+#lotMenu button { min-height: 48px; white-space: nowrap; }
+#lotMenu button::before { content: '✓'; display: inline-block; width: 1.4em; visibility: hidden; }
+#lotMenu button[aria-checked="true"] { font-weight: 600; color: var(--accent); }
+#lotMenu button[aria-checked="true"]::before { visibility: visible; }
 .lot-choices { display: grid; gap: 12px; margin-top: 14px; }
 .meta-wrap { flex: 1; min-width: 0; }
