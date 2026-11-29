@@ -9,6 +9,7 @@ import { createStore } from './lib/store.js';
 import { pairSessions, resolveDirections, normalizePlate } from './lib/pairing.js';
 import { recognizePlates, mockRecognize } from './lib/recognize.js';
 import { buildMatcher, normalizeMask, readMonthlyList } from './lib/monthly.js';
+import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
 import { summarizeFees, dailyReport, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
 
@@ -26,8 +27,7 @@ if (!MOCK && !process.env.ANTHROPIC_API_KEY) {
 }
 
 // ---------- 資料存放（本機 SQLite 或 Supabase） ----------
-const store = await createStore(DATA);
-const allEvents = () => store.allEvents();
+const rootStore = await createStore(DATA);
 
 // ---------- 小工具 ----------
 function send(res, status, body, headers = {}) {
@@ -77,12 +77,9 @@ function csvCell(v) {
 }
 
 // 新增的紀錄是不是重複的：已在場內又記進場 → 確認在場；已出場又記出場 → 重複出場
-// 月租名單比對器（每次查詢重讀名單，名單很小）
-const monthlyMatcher = async () => buildMatcher(await store.listMonthly());
-
-async function describe(inserted) {
-  const events = await allEvents();
-  const monthly = await monthlyMatcher();
+async function describe(inserted, store) {
+  const events = await store.allEvents();
+  const monthly = buildMatcher(await store.listMonthly());
   const dirs = resolveDirections(events);
   const sessions = pairSessions(events);
   const hhmm = (iso) => new Date(iso).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' });
@@ -105,7 +102,7 @@ async function handleApi(req, res, url) {
   // 給 UptimeRobot 定時連線：讓 Render 不休眠，也順便讀一下資料庫讓 Supabase 不被暫停（不需要密碼、不回傳任何資料）
   if (url.pathname === '/api/health') {
     try {
-      await store.ping();
+      await rootStore.ping();
       return send(res, 200, { ok: true });
     } catch (err) {
       console.error('health check 失敗：', err);
@@ -116,7 +113,15 @@ async function handleApi(req, res, url) {
   if (!authorized(req, url) && url.pathname !== '/api/config') return send(res, 401, { error: '密碼錯誤' });
 
   // 前端設定
-  if (url.pathname === '/api/config') return send(res, 200, { needPassword: !!PASSWORD, mock: MOCK });
+  if (url.pathname === '/api/config') return send(res, 200, { needPassword: !!PASSWORD, mock: MOCK, lots: LOTS });
+
+  // 其他 API 都要指定場地，以下的 store 只讀寫這個場地的資料
+  const lot = findLot(url.searchParams.get('lot'));
+  if (!lot) return send(res, 400, { error: '請先選擇場地（舊畫面請重新整理網頁）' });
+  const store = rootStore.forLot(lot.id);
+  const allEvents = () => store.allEvents();
+  // 月租名單比對器（每次查詢重讀名單，名單很小）
+  const monthlyMatcher = async () => buildMatcher(await store.listMonthly());
 
   // ---------- 員工暫時離開（空檔）→ 回來盤點 ----------
   // 流程：start（離開）→ return（回來，開始盤點拍照）→ finish（盤點完成，系統比對）
@@ -231,7 +236,7 @@ async function handleApi(req, res, url) {
       }));
     }
 
-    const created = await describe(inserted);
+    const created = await describe(inserted, store);
     return send(res, 200, { events: created, note: ai.note, model: ai.model, takenAt: t, timeSource: src, photo });
   }
 
@@ -246,7 +251,7 @@ async function handleApi(req, res, url) {
       plate, direction, taken_at: t, time_source: 'typed', photo: '',
       confidence: null, vehicle: '', ai_plate: '', gate: '',
     });
-    return send(res, 200, { events: await describe([e]), takenAt: t, timeSource: 'typed', photo: '' });
+    return send(res, 200, { events: await describe([e], store), takenAt: t, timeSource: 'typed', photo: '' });
   }
 
   // 修改事件（改車牌 / 改方向 / 改時間）
@@ -356,7 +361,7 @@ async function handleApi(req, res, url) {
     const buf = await buildRawXlsx(rows, { tzOffsetMin: Number.isFinite(tzo) && url.searchParams.get('tzo') ? tzo : 480 });
     return send(res, 200, buf, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="parking.xlsx"',
+      'Content-Disposition': `attachment; filename="parking-${lot.id}.xlsx"`,
     });
   }
 
@@ -382,7 +387,7 @@ async function handleApi(req, res, url) {
     }
     return send(res, 200, '﻿' + lines.join('\r\n'), {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="parking.csv"',
+      'Content-Disposition': `attachment; filename="parking-${lot.id}.csv"`,
     });
   }
 
@@ -396,7 +401,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname.startsWith('/photos/')) {
       if (!authorized(req, url)) return send(res, 401, '密碼錯誤');
-      const img = await store.getPhoto(decodeURIComponent(url.pathname.slice(8)));
+      const img = await rootStore.getPhoto(decodeURIComponent(url.pathname.slice(8)));
       if (!img) return send(res, 404, 'Not found');
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
       return res.end(img);
@@ -409,5 +414,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`停車統計系統已啟動：http://localhost:${PORT}（資料存放：${store.kind}）${MOCK ? '（模擬模式，不呼叫 AI）' : ''}`);
+  console.log(`停車統計系統已啟動：http://localhost:${PORT}（資料存放：${rootStore.kind}）${MOCK ? '（模擬模式，不呼叫 AI）' : ''}`);
 });

@@ -85,3 +85,9 @@ create table public.monthly (
 );
 alter table public.monthly enable row level security;
 create policy monthly_app on public.monthly for all to anon using (public.app_ok()) with check (public.app_ok());
+
+-- 場地（ground 平面、basement 地下；legacy 是分場地之前的舊資料）
+alter table public.events add column lot text not null default 'legacy';
+alter table public.gaps add column lot text not null default 'legacy';
+alter table public.monthly add column lot text not null default 'legacy';
+create index events_lot_time_idx on public.events (lot, taken_at);

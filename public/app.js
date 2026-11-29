@@ -68,7 +68,26 @@ $('#dateDlg').addEventListener('click', (e) => { if (e.target.id === 'dateDlg') 
 
 let password = store.get('pw', '');
 
+// ---------- 場地 ----------
+let LOTS = [];
+let lot = '';
+const lotName = (id) => LOTS.find((l) => l.id === id)?.name || '';
+const withLot = (path, id = lot) => `${path}${path.includes('?') ? '&' : '?'}lot=${encodeURIComponent(id)}`;
+
+// opts.lot：指定場地（上傳用，切換場地後仍記在原本的場地）。
+// 沒指定的就用目前場地；等回應時若已切到別的場地，就丟掉這個回應，避免畫面混到兩場的資料
 async function api(path, opts = {}) {
+  const forLot = opts.lot || lot;
+  const stale = () => !opts.lot && forLot !== lot;
+  try {
+    const data = await request(withLot(path, forLot), opts);
+    return stale() ? new Promise(() => {}) : data;
+  } catch (err) {
+    if (stale()) return new Promise(() => {});
+    throw err;
+  }
+}
+async function request(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
     headers: { 'Content-Type': 'application/json', 'X-App-Password': password, ...(opts.headers || {}) },
@@ -76,7 +95,7 @@ async function api(path, opts = {}) {
   if (res.status === 401) {
     password = prompt('請輸入密碼') || '';
     store.set('pw', password);
-    if (password) return api(path, opts);
+    if (password) return request(path, opts);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `錯誤 ${res.status}`);
@@ -174,6 +193,7 @@ function stampTime(g, w, h, d) {
 
 async function handleFiles(fileList, fromCamera, direction, gapId = null) {
   const files = [...fileList];
+  const jobLot = lot; // 選照片當下的場地
   if (!files.length) return;
   // 先讀每張的拍攝時間，再依時間排序上傳
   const jobs = await Promise.all(files.map(async (file) => {
@@ -190,12 +210,12 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
   const items = jobs.map((j) => {
     const li = document.createElement('li');
     li.className = 'item';
-    li.innerHTML = `<img alt=""><div class="meta"><div class="small">${esc(fmtTime(j.takenAt.toISOString()))}・${SRC_TEXT[j.timeSource]}</div><div>辨識中…</div></div>`;
+    li.innerHTML = `<img alt=""><div class="meta-wrap"><div class="small lot-tag">${esc(lotName(jobLot))}</div><div class="meta"><div class="small">${esc(fmtTime(j.takenAt.toISOString()))}・${SRC_TEXT[j.timeSource]}</div><div>辨識中…</div></div></div>`;
     const img = $('img', li);
     img.src = URL.createObjectURL(j.file);
     img.dataset.src = img.src; // 上傳前先能放大看原圖
     $('#queue').prepend(li);
-    return { ...j, li };
+    return { ...j, li, lot: jobLot };
   });
 
   // 同時最多 3 張
@@ -209,6 +229,7 @@ async function uploadOne(job) {
   try {
     const { dataUrl } = await shrink(job.file, job.stamp ? job.takenAt : null);
     const r = await api('/api/upload', {
+      lot: job.lot,
       method: 'POST',
       body: JSON.stringify({ image: dataUrl, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId }),
     });
@@ -222,7 +243,7 @@ async function uploadOne(job) {
     }
     const render = () => {
       meta.innerHTML = head + r.events.map(eventRow).join('');
-      bindEventRows(meta);
+      bindEventRows(meta, null, job.lot);
     };
     render();
     // 上傳完成後改成顯示系統存下的照片（拍照的會有時間浮水印）
@@ -230,13 +251,13 @@ async function uploadOne(job) {
     img.dataset.photo = r.photo;
     delete img.dataset.src;
     img.src = photoUrl(r.photo);
-    if (job.gapId) { auditCount += r.events.length; renderGap(); }
+    if (job.gapId && job.lot === lot && gap?.id === job.gapId) { auditCount += r.events.length; renderGap(); }
     // 車子已在場內又拍了進場 → 跳通知問要不要改成出場
     for (const e of r.events) {
       if (e.resolved !== 'recheck' || job.gapId) continue;
       askRepeat(e, r.photo).then(async (toExit) => {
         if (!toExit) return;
-        await api(`/api/events/${e.id}`, { method: 'PATCH', body: JSON.stringify({ direction: 'out' }) });
+        await api(`/api/events/${e.id}`, { lot: job.lot, method: 'PATCH', body: JSON.stringify({ direction: 'out' }) });
         Object.assign(e, { direction: 'out', resolved: 'out', repeat: '已改為出場' });
         render();
       }).catch((err) => alert(err.message));
@@ -309,11 +330,11 @@ function eventRow(e) {
   </div>`;
 }
 
-function bindEventRows(root, onChange) {
+function bindEventRows(root, onChange, rowLot = lot) {
   $$('.ev', root).forEach((row) => {
     const id = row.dataset.id;
     const save = async (patch) => {
-      try { await api(`/api/events/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }); onChange?.(); }
+      try { await api(`/api/events/${id}`, { lot: rowLot, method: 'PATCH', body: JSON.stringify(patch) }); onChange?.(); }
       catch (err) { alert(err.message); }
     };
     const input = $('.plate-input', row);
@@ -350,6 +371,7 @@ async function loadStats() {
   const p = rangeParams();
   if ($('#plateQ').value.trim()) p.set('plate', $('#plateQ').value.trim());
   const csv = rangeParams();
+  csv.set('lot', lot);
   csv.set('tz', Intl.DateTimeFormat().resolvedOptions().timeZone);
   if (password) csv.set('k', password);
   $('#csvBtn').href = `/api/export.csv?${csv}`;
@@ -689,11 +711,11 @@ $('#feeXlsx').addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = '產生中…';
   try {
-    const res = await fetch(`/api/report.xlsx?${feeParams()}`, { headers: { 'X-App-Password': password, 'X-Fee-Password': feePw } });
+    const res = await fetch(withLot(`/api/report.xlsx?${feeParams()}`), { headers: { 'X-App-Password': password, 'X-Fee-Password': feePw } });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `錯誤 ${res.status}`);
     const blob = await res.blob();
     const f = $('#feeFrom').value, t = $('#feeTo').value;
-    const name = `停車紀錄${f ? `_${f}` : ''}${t && t !== f ? `_${t}` : ''}.xlsx`;
+    const name = `${lotName(lot)}_停車紀錄${f ? `_${f}` : ''}${t && t !== f ? `_${t}` : ''}.xlsx`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -833,31 +855,75 @@ function setFeeRange(kind) {
 }
 $$('[data-frange]').forEach((b) => b.addEventListener('click', () => setFeeRange(b.dataset.frange)));
 ['#feeFrom', '#feeTo'].forEach((s) => $(s).addEventListener('change', loadFees));
-$('#feeRate').value = store.get('feeRate', '15');
-$('#feeFree').value = store.get('feeFree', '15');
-$('#feeCap').value = store.get('feeCap', '92'); // 停車場共 92 格
-$('#mCap').value = store.get('mCap', '35'); // 月租 35 格
-$('#mFee').value = store.get('mFee', '');
+// 費率、車位數、月租每個場地各存一份
+const feeKey = (k) => `${k}@${lot}`;
+function loadFeeSettings() {
+  $('#feeRate').value = store.get(feeKey('feeRate'), '15');
+  $('#feeFree').value = store.get(feeKey('feeFree'), '15');
+  ['feeCap', 'mCap', 'mFee'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
+}
 ['#feeCap', '#mCap', '#mFee'].forEach((s) => $(s).addEventListener('input', () => {
-  store.set(s.slice(1), $(s).value);
+  store.set(feeKey(s.slice(1)), $(s).value);
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));
 let feeTimer;
 ['#feeRate', '#feeFree'].forEach((s) => $(s).addEventListener('input', () => {
-  store.set('feeRate', $('#feeRate').value);
-  store.set('feeFree', $('#feeFree').value);
+  store.set(feeKey('feeRate'), $('#feeRate').value);
+  store.set(feeKey('feeFree'), $('#feeFree').value);
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));
 $('#feeLock').addEventListener('click', () => { feePw = ''; showTab('upload'); });
-setFeeRange('today');
 
 // ---------- 啟動 ----------
-loadGap();
-api('/api/config').then((c) => { $('#mockBadge').hidden = !c.mock; });
-setRange('today');
-showTab(store.get('tab', 'upload'));
+function renderLots() {
+  $('#lotBar').innerHTML = LOTS.map((l) => `<button type="button" data-lot="${esc(l.id)}" aria-pressed="${l.id === lot}">${esc(l.name)}</button>`).join('');
+  $$('#lotBar button').forEach((b) => b.addEventListener('click', () => selectLot(b.dataset.lot)));
+}
+let started = false;
+function selectLot(id) {
+  if (id === lot) return;
+  if (mDirty && !confirm('月租名單有變更還沒儲存，切換場地會放棄修改，確定切換？')) return;
+  lot = id;
+  store.set('lot', id);
+  renderLots();
+  // 清掉上一個場地的畫面與狀態
+  clearTimeout(qTimer); clearTimeout(eTimer); clearTimeout(feeTimer);
+  feeLoading++;
+  gap = null; gapResult = null; auditCount = 0;
+  mRows = []; mDirty = false;
+  $('#mStatus').textContent = '';
+  renderMonthly();
+  ['#sessBody', '#evList', '#chart', '#fBody', '#dBody', '#fDist', '#uChart', '#anomaly', '#fNote', '#eNote'].forEach((s) => { $(s).innerHTML = ''; });
+  $('#fEst').hidden = true;
+  $$('.kpi .v, .earn .big, .split .money').forEach((el) => { el.textContent = '–'; });
+  loadFeeSettings();
+  $('#gapBar').className = 'card gapbar';
+  $('#gapBar').innerHTML = '<div class="small">讀取中…</div>';
+  loadGap();
+  if (!started) {
+    started = true;
+    setFeeRange('today');
+    setRange('today');
+    return showTab(store.get('tab', 'upload'));
+  }
+  showTab($('.panel:not([hidden])').id.slice(4));
+}
+(async () => {
+  let c;
+  try { c = await request('/api/config'); } catch (e) { $('#gapBar').textContent = `連線失敗，請重新整理：${e.message}`; return; }
+  $('#mockBadge').hidden = !c.mock;
+  LOTS = c.lots;
+  renderLots();
+  const saved = store.get('lot', '');
+  if (lotName(saved)) return selectLot(saved);
+  // 第一次使用：先選場地才能拍照
+  $('#lotChoices').innerHTML = LOTS.map((l) => `<button type="button" class="btn big primary" data-lot="${esc(l.id)}">${esc(l.name)}</button>`).join('');
+  $$('#lotChoices button').forEach((b) => b.addEventListener('click', () => { selectLot(b.dataset.lot); $('#lotDlg').close(); }));
+  $('#lotDlg').addEventListener('close', () => { if (!lot) $('#lotDlg').showModal(); });
+  $('#lotDlg').showModal();
+})();
 
 // 篩選列固定在分頁列正下方：量分頁列的高度給 CSS 用
 {
