@@ -173,7 +173,27 @@ async function shrink(file, stampDate, max = 1280) {
   g.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close?.();
   if (stampDate) stampTime(g, c.width, c.height, stampDate);
-  return { dataUrl: c.toDataURL('image/jpeg', 0.7) };
+  return { dataUrl: c.toDataURL('image/jpeg', 0.7), canvas: c };
+}
+
+// 存檔用小圖（AI 辨識用大圖，資料庫只存這張，省空間）：先降品質，還太大才再縮尺寸，壓到約 80 KB 以內
+const SAVE_BYTES = 80 * 1024;
+function saveCopy(src) {
+  let url = '';
+  for (const max of [960, 800, 640]) {
+    const k = Math.min(1, max / Math.max(src.width, src.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.width * k);
+    c.height = Math.round(src.height * k);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, c.width, c.height);
+    for (const q of [0.7, 0.6, 0.5, 0.4]) {
+      url = c.toDataURL('image/jpeg', q);
+      if (url.length * 0.75 <= SAVE_BYTES) return url;
+    }
+  }
+  return url;
 }
 
 function stampTime(g, w, h, d) {
@@ -227,11 +247,11 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
 async function uploadOne(job) {
   const meta = $('.meta', job.li);
   try {
-    const { dataUrl } = await shrink(job.file, job.stamp ? job.takenAt : null);
+    const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null);
     const r = await api('/api/upload', {
       lot: job.lot,
       method: 'POST',
-      body: JSON.stringify({ image: dataUrl, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId }),
+      body: JSON.stringify({ image: dataUrl, saveImage: canvas ? saveCopy(canvas) : undefined, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId }),
     });
     let head = `<div class="small">${esc(fmtTime(r.takenAt))}・${SRC_TEXT[r.timeSource] || ''}</div>`;
     if (r.timeSource === 'file' || r.timeSource === 'upload') {

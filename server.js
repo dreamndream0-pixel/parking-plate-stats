@@ -196,7 +196,7 @@ async function handleApi(req, res, url) {
   // 上傳照片 → AI 辨識 → 存事件
   if (url.pathname === '/api/upload' && req.method === 'POST') {
     const body = await readJson(req);
-    const { image, direction, takenAt, timeSource = 'upload', filename = '', gate = '', gapId = null } = body;
+    const { image, saveImage, direction, takenAt, timeSource = 'upload', filename = '', gate = '', gapId = null } = body;
     // 盤點中拍的照片：記在這次空檔底下
     const gap = gapId ? await store.getGap(gapId) : null;
     if (gapId && (!gap || !gap.end_at || gap.audit_done)) return send(res, 400, { error: '盤點已結束，請改用進場／出場按鈕' });
@@ -208,7 +208,9 @@ async function handleApi(req, res, url) {
     const m = String(image).match(/^data:(image\/[a-z+]+);base64,(.+)$/);
     const mediaType = m ? m[1] : 'image/jpeg';
     const b64 = m ? m[2] : String(image);
-    const buf = Buffer.from(b64, 'base64');
+    // 存檔用前端壓好的小圖；沒有（或格式不對）才存辨識用的大圖
+    const small = String(saveImage || '').match(/^data:image\/jpeg;base64,(.+)$/);
+    const buf = Buffer.from(small ? small[1] : b64, 'base64');
 
     const photo = `${t.slice(0, 10)}/${t.replace(/[:.]/g, '-')}_${crypto.randomBytes(3).toString('hex')}.jpg`;
     let ai;
