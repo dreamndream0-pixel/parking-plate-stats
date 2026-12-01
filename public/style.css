@@ -214,5 +214,16 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 #lotMenu button::before { content: '✓'; display: inline-block; width: 1.4em; visibility: hidden; }
 #lotMenu button[aria-checked="true"] { font-weight: 600; color: var(--accent); }
 #lotMenu button[aria-checked="true"]::before { visibility: visible; }
+.plate-todo { width: 100%; text-align: left; font: inherit; font-weight: 600; color: var(--warn); border-color: var(--warn); cursor: pointer; }
+.plate-todo[hidden] { display: none; }
+.plate-dlg { max-height: 94vh; overflow: auto; }
+.pd-cars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.plate-dlg .pd-cars img { height: 24vh; max-height: none; object-fit: cover; cursor: zoom-in; }
+.plate-dlg .plate { font-size: 22px; margin: 4px 0; }
+.plate mark { background: var(--warn); color: #fff; border-radius: 3px; }
+.pd-pick { display: grid; gap: 8px; }
+.pd-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 8px 0; }
+.pd-form .plate-input { width: 100%; }
+#pdDiff { width: 100%; }
 .lot-choices { display: grid; gap: 12px; margin-top: 14px; }
 .meta-wrap { flex: 1; min-width: 0; }

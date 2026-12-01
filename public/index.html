@@ -62,6 +62,8 @@
 
   </div>
 
+  <button class="card plate-todo" id="plateTodo" hidden></button>
+
   <ul id="queue" class="queue"></ul>
 </section>
 
@@ -280,6 +282,19 @@
       <button class="btn big" type="button" id="feeCancel">取消</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="plateDlg" class="repeat-dlg plate-dlg">
+  <div class="repeat-title" id="pdTitle"></div>
+  <div id="pdCars" class="pd-cars"></div>
+  <p class="small" id="pdHint"></p>
+  <div id="pdPick" class="pd-pick"></div>
+  <form id="pdForm" class="pd-form">
+    <input id="pdInput" class="plate-input" type="text" placeholder="自己輸入車號" aria-label="正確車號" autocomplete="off" autocapitalize="characters">
+    <button class="btn">用這個</button>
+  </form>
+  <button class="btn big" id="pdDiff">不是同一台</button>
+  <button class="btn link" id="pdLater">稍後再確認</button>
 </dialog>
 
 <dialog id="repeatDlg" class="repeat-dlg">

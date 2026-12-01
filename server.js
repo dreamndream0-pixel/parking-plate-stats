@@ -10,6 +10,7 @@ import { pairSessions, resolveDirections, normalizePlate } from './lib/pairing.j
 import { recognizePlates, mockRecognize } from './lib/recognize.js';
 import { buildMatcher, normalizeMask, readMonthlyList } from './lib/monthly.js';
 import { auditReport } from './lib/audit.js';
+import { findSuspects } from './lib/similar.js';
 import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
 import { summarizeFees, dailyReport, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
@@ -263,6 +264,30 @@ async function handleApi(req, res, url) {
     return send(res, 200, { events: await describe([e], store), takenAt: t, timeSource: 'typed', photo: '' });
   }
 
+  // 可能讀錯的車牌：相近的兩個號碼、模糊的照片
+  if (url.pathname === '/api/plates/check' && req.method === 'GET') {
+    return send(res, 200, findSuspects(await allEvents()));
+  }
+  // 確認正確車號：把這些紀錄都改成同一個車牌（AI 原本讀的留在 ai_plate）
+  if (url.pathname === '/api/plates/fix' && req.method === 'POST') {
+    const { ids, plate: raw } = await readJson(req, 100_000);
+    const plate = normalizePlate(raw);
+    if (!plate) return send(res, 400, { error: '請輸入車牌' });
+    if (!Array.isArray(ids) || !ids.length) return send(res, 400, { error: '沒有指定紀錄' });
+    const set = new Set(ids.map(Number));
+    const all = await allEvents(); // 只改這個場地的
+    // 視窗開著的時候可能又有新紀錄（盤點推估、別支手機），同車牌最近 24 小時的一起改
+    const plates = new Set(all.filter((e) => set.has(e.id)).map((e) => e.plate));
+    const rows = all.filter((e) => set.has(e.id) || (plates.has(e.plate) && Date.now() - Date.parse(e.taken_at) < 24 * 3600e3));
+    if (!rows.length) return send(res, 404, { error: '找不到紀錄，可能已被刪除' });
+    for (const e of rows) await store.updateEvent(e.id, e.photo ? { plate, confidence: 1 } : { plate });
+    // 盤點時因為讀錯車牌被推估出場，但同一次盤點其實有拍到這台 → 刪掉那筆推估出場
+    const seen = new Set(rows.filter((e) => e.gap_id && e.photo).map((e) => e.gap_id));
+    for (const e of rows) if (e.time_source === 'gap' && !e.photo && seen.has(e.gap_id)) await store.deleteEvent(e.id);
+    const shots = rows.filter((e) => e.photo).map((e) => ({ ...e, plate, confidence: 1 }));
+    return send(res, 200, { events: await describe(shots, store) });
+  }
+
   // 修改事件（改車牌 / 改方向 / 改時間）
   let m = url.pathname.match(/^\/api\/events\/(\d+)$/);
   if (m && req.method === 'PATCH') {
@@ -275,6 +300,7 @@ async function handleApi(req, res, url) {
     const taken_at = body.takenAt && !Number.isNaN(Date.parse(body.takenAt)) ? new Date(body.takenAt).toISOString() : e.taken_at;
     if (!plate) return send(res, 400, { error: '車牌不能空白' });
     const fields = { plate, direction };
+    if (body.plate != null) fields.confidence = 1; // 人確認過的車牌
     if (taken_at !== e.taken_at) Object.assign(fields, { taken_at, time_source: 'manual' });
     await store.updateEvent(id, fields);
     return send(res, 200, { ok: true });

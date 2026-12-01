@@ -244,7 +244,9 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
   // 同時最多 3 張
   let i = 0;
   const worker = async () => { while (i < items.length) await uploadOne(items[i++]); };
-  await Promise.all([worker(), worker(), worker()]);
+  uploading++;
+  try { await Promise.all([worker(), worker(), worker()]); } finally { uploading--; }
+  if (!uploading && jobLot === lot) checkPlates(true);
 }
 
 async function uploadOne(job) {
@@ -296,6 +298,100 @@ async function uploadOne(job) {
     retry.onclick = () => { meta.innerHTML = '<div>辨識中…</div>'; uploadOne(job); };
     meta.append(retry);
   }
+}
+
+// ---------- 可能讀錯的車牌：問是不是同一台、哪個車號才對 ----------
+let uploading = 0;
+let suspects = [];
+// 回答過「不是同一台」的組合，這支手機不再問
+const diffKey = (a, b) => `${lot}:${[a.plate, b.plate].sort().join('/')}`;
+const answered = () => { try { return JSON.parse(store.get('diffPlates', '[]')); } catch { return []; } };
+
+async function checkPlates(open = false) {
+  try {
+    const r = await api('/api/plates/check');
+    const skip = new Set(answered());
+    suspects = [...r.pairs.filter(([a, b]) => !skip.has(diffKey(a, b))), ...r.unsure.map((a) => [a])];
+  } catch { return; }
+  $('#plateTodo').hidden = !suspects.length;
+  $('#plateTodo').textContent = `⚠ 有 ${suspects.length} 組車牌可能讀錯，按這裡確認`;
+  if (open && suspects.length) askPlates();
+}
+$('#plateTodo').addEventListener('click', () => checkPlates(true));
+
+// 一組一組問，直到問完或按「稍後」；跟「已在場內」的通知排同一個隊
+let asking = null;
+function askPlates() {
+  asking ??= (askChain = askChain.then(async () => {
+    const seen = new Set();
+    const key = (s) => s.map((g) => g.plate).join('/');
+    for (;;) {
+      const s = suspects.find((x) => !seen.has(key(x)));
+      if (!s) break;
+      seen.add(key(s));
+      if ((await askOne(s, suspects.length)) === 'later') break;
+      await checkPlates();
+    }
+  }).catch((err) => alert(err.message)).finally(() => { asking = null; }));
+  return asking;
+}
+
+// 把兩個車牌不一樣的字標出來
+function markDiff(p, other) {
+  if (!other || p.length !== other.length) return esc(p);
+  return [...p].map((c, i) => (c === other[i] ? esc(c) : `<mark>${esc(c)}</mark>`)).join('');
+}
+function askOne(s, left) {
+  const [a, b] = s;
+  return new Promise((resolve) => {
+    const dlg = $('#plateDlg');
+    const at = (g) => `${fmtTime(g.time)} ${g.direction === 'out' ? '出場' : '進場'}`;
+    $('#pdTitle').textContent = b ? '⚠ 這兩台是同一台車嗎？' : '⚠ 照片可能模糊，車號對嗎？';
+    $('#pdCars').innerHTML = s.map((g, i) => `<div>${g.photo ? `<img alt="${esc(g.plate)} 的照片" data-photo="${esc(g.photo)}" src="${photoUrl(g.photo)}">` : '<div class="small">（沒有照片）</div>'}
+      <div class="plate">${markDiff(g.plate, s[1 - i]?.plate)}</div><div class="small">${esc(at(g))}${g.vehicle ? `・${esc(g.vehicle)}` : ''}</div></div>`).join('');
+    $('#pdHint').textContent = `${b ? '同一台的話，請選正確的車號；' : ''}點照片可放大。還有 ${left} 組`;
+    $('#pdPick').innerHTML = s.map((g) => `<button class="btn big primary" data-plate="${esc(g.plate)}">${b ? '同一台，正確是 ' : '正確，就是 '}${esc(g.plate)}</button>`).join('');
+    $('#pdInput').value = '';
+    $('#pdDiff').hidden = !b;
+    let busy = false;
+    const finish = (v) => { dlg.close(); resolve(v); };
+    const fix = async (plate) => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await api('/api/plates/fix', { method: 'POST', body: JSON.stringify({ ids: s.flatMap((g) => g.ids), plate }) });
+        for (const e of r.events) {
+          if (!updateRow(e) || e.resolved !== 'recheck' || e.gap_id) continue;
+          // 剛拍的「進場」改成正確車號後，發現這台本來就在場內 → 照原本的流程問是不是出場
+          const evLot = lot;
+          askRepeat(e, e.photo).then(async (toExit) => {
+            if (!toExit) return;
+            await api(`/api/events/${e.id}`, { lot: evLot, method: 'PATCH', body: JSON.stringify({ direction: 'out' }) });
+            updateRow({ ...e, direction: 'out', resolved: 'out' });
+          }).catch((err) => alert(err.message));
+        }
+        finish('ok');
+      } catch (err) { alert(err.message); } finally { busy = false; }
+    };
+    $$('#pdPick button').forEach((x) => { x.onclick = () => fix(x.dataset.plate); });
+    $('#pdForm').onsubmit = (ev) => { ev.preventDefault(); const v = $('#pdInput').value.trim(); if (v) fix(v); };
+    $('#pdDiff').onclick = () => { store.set('diffPlates', JSON.stringify([...answered(), diffKey(a, b)].slice(-300))); finish('diff'); };
+    $('#pdLater').onclick = () => finish('later');
+    dlg.oncancel = () => resolve('later');
+    dlg.showModal();
+  });
+}
+// 拍照頁下面已經列出來的那幾筆，車牌也跟著改
+function updateRow(e) {
+  const row = $(`#queue .ev[data-id="${e.id}"]`);
+  if (!row) return false;
+  $('select', row).value = e.direction;
+  $('.plate-input', row).value = e.plate;
+  const [label, cls] = RESOLVED[e.resolved] || RESOLVED.in;
+  const tag = $('.inline .tag', row);
+  tag.textContent = label;
+  tag.className = `tag ${cls}`;
+  return true;
 }
 
 // 「車號已在場內」通知：一次跳一個，多張時依序排隊
@@ -654,6 +750,8 @@ async function finishAudit() {
   const n = (v) => st.filter((x) => x === v).length;
   if (n('wait')) return alert(`還有 ${n('wait')} 張盤點照片在辨識中，請等全部完成再按。`);
   if (n('fail')) return alert(`有 ${n('fail')} 張盤點照片上傳失敗，請先按「重試」，不然那些車會被記成出場。`);
+  await checkPlates();
+  if (suspects.length && confirm(`還有 ${suspects.length} 組車牌可能讀錯，要先確認嗎？（建議先確認，再按一次盤點完成）`)) return askPlates();
   let p;
   try { p = await api('/api/gap/preview'); } catch (err) { return alert(err.message); }
   const msg = [];
@@ -946,6 +1044,9 @@ function selectLot(id) {
   $('#gapBar').className = 'card gapbar';
   $('#gapBar').innerHTML = '<div class="small">讀取中…</div>';
   loadGap();
+  suspects = [];
+  $('#plateTodo').hidden = true;
+  checkPlates();
   if (!started) {
     started = true;
     setFeeRange('today');
