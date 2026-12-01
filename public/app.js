@@ -656,7 +656,7 @@ async function loadStats() {
       return photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso))}</a>` : esc(fmtTime(iso));
     };
     return `<tr>
-      <td><span class="plate">${esc(x.plate)}</span><div>${monthlyTag(x.monthly) || '<span class="small">臨停</span>'}</div></td>
+      <td><span class="plate">${esc(x.plate)}</span><div>${monthlyTag(x.monthly) || `<span class="small">臨停</span> ${payLink(x.plate)}`}</div></td>
       <td>${link(x.entry_time, x.entry_photo, x.entry_estimated_from)}</td>
       <td>${link(x.exit_time, x.exit_photo, x.exit_estimated_from)}</td>
       <td>${fmtDur(x.duration_min)}</td>
@@ -1044,6 +1044,19 @@ $('#feeXlsx').addEventListener('click', async () => {
 const money = (n) => `$${Number(n).toLocaleString('zh-TW')}`;
 let feeLoading = 0;
 // 有照片的時間可以點開看
+// 查車費：複製車號並打開繳費頁，到那邊貼上就能查
+function payLink(plate) {
+  const url = LOTS.find((l) => l.id === lot)?.payUrl;
+  return url ? `<a class="paylink" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-pay="${esc(plate)}">查車費</a>` : '';
+}
+let payTimer;
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('[data-pay]');
+  if (!a) return;
+  const say = (text) => { a.textContent = text; clearTimeout(payTimer); payTimer = setTimeout(() => { $$('[data-pay]').forEach((x) => { x.textContent = '查車費'; }); }, 4000); };
+  if (!navigator.clipboard) return say('請自己輸入車號');
+  navigator.clipboard.writeText(a.dataset.pay).then(() => say('已複製車號'), () => say('請自己輸入車號'));
+});
 const timeLink = (iso, photo) => (photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso))}</a>` : esc(fmtTime(iso)));
 async function loadFees() {
   updateDateLabels();
@@ -1087,7 +1100,7 @@ async function loadFees() {
     ? r.dist.map((d) => `<div class="r"><span>${d.fee ? money(d.fee) : '免費'}</span><div class="bar" style="width:${(d.count / max) * 100}%"></div><span class="n">${d.count} 台</span></div>`).join('')
     : '<span class="small">沒有已出場的臨停車</span>';
   $('#fBody').innerHTML = r.rows.map((x) => `<tr>
-    <td><span class="plate">${esc(x.plate)}</span></td>
+    <td><span class="plate">${esc(x.plate)}</span><div>${payLink(x.plate)}</div></td>
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
     <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : '<span class="tag in">在場內</span>'}</td>
     <td>${fmtDur(x.minutes)}</td>

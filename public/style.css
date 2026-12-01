@@ -239,3 +239,5 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .upprog.bad { border-color: var(--warn); }
 .upprog .bar { height: 6px; margin-top: 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .upprog .bar > div { height: 100%; width: 0; background: #16a34a; transition: width .3s; }
+
+.paylink { display: inline-block; padding: 6px 0; font-size: 13px; white-space: nowrap; }
