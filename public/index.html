@@ -62,6 +62,16 @@
 
   </div>
 
+  <div class="card moto-card" id="motoCard" hidden>
+    <div class="moto-head"><span class="label">🏍 機車進場</span><span>今天 <b id="motoN">–</b> 台</span></div>
+    <button class="btn big primary" id="motoAdd">機車進場 ＋1</button>
+    <div class="actions two">
+      <button class="btn" id="motoMany">一次加多台</button>
+      <button class="btn" id="motoUndo" disabled>取消上一筆</button>
+    </div>
+    <p class="hint" id="motoHint"></p>
+  </div>
+
   <button class="card plate-todo" id="plateTodo" hidden></button>
 
   <ul id="queue" class="queue"></ul>
@@ -77,6 +87,8 @@
     <div class="kpi monthly"><div class="k">月租</div><div class="v" id="kMonthly">–</div><div class="small" id="kMonthlySub"></div></div>
     <div class="kpi"><div class="k">臨停</div><div class="v" id="kTemp">–</div><div class="small" id="kTempSub"></div></div>
   </div>
+
+  <div class="card moto-line" id="kMotoCard" hidden>🏍 機車進場 <b id="kMoto">–</b> 台</div>
 
   <div class="card">
     <div class="label">每小時進出車次</div>
@@ -182,6 +194,9 @@
       月租 <input type="number" id="mCap" class="num" min="0" step="1" inputmode="numeric"> 格 × 每月
       <input type="number" id="mFee" class="num wide" min="0" step="1" inputmode="numeric" placeholder="填金額"> 元
     </div>
+    <div class="row moto-only" hidden>
+      🏍 機車每台 <input type="number" id="motoFee" class="num" min="0" step="1" inputmode="numeric" placeholder="填金額"> 元
+    </div>
     <p class="hint">月租車不收費。超過免費時間就從進場開始算，不滿半小時算半小時。</p>
   </div>
 
@@ -196,6 +211,7 @@
       <tbody>
         <tr><td>臨停</td><td class="money" id="eTempDay">–</td><td class="money" id="eTempMonth">–</td></tr>
         <tr><td id="eMLabel">月租</td><td class="money" id="eMDay">–</td><td class="money" id="eMMonth">–</td></tr>
+        <tr class="moto-only" hidden><td>機車</td><td class="money" id="eMotoDay">–</td><td class="money" id="eMotoMonth">–</td></tr>
       </tbody>
     </table>
     <p class="hint" id="eNote"></p>
@@ -217,7 +233,7 @@
     <div class="label">每天明細</div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>日期</th><th>臨停</th><th>月租</th><th>收入</th><th>尖峰</th><th>平均在場</th></tr></thead>
+        <thead><tr><th>日期</th><th>臨停</th><th>月租</th><th class="moto-only" hidden>機車</th><th>收入</th><th>尖峰</th><th>平均在場</th></tr></thead>
         <tbody id="dBody"></tbody>
       </table>
     </div>
@@ -229,6 +245,7 @@
     <div class="kpi"><div class="k">在場應收（算到現在）</div><div class="v" id="fInside">–</div></div>
     <div class="kpi total"><div class="k">合計</div><div class="v" id="fTotal">–</div></div>
   </div>
+  <div class="card moto-line moto-only" hidden>🏍 機車 <b id="fMotoN">–</b> 台，收入 <b id="fMoto">–</b></div>
   <div class="warnbox" id="fEst" style="margin-bottom:10px" hidden></div>
   <div class="kpis two">
     <div class="kpi"><div class="k">平均每台金額</div><div class="v" id="fAvgFee">–</div><div class="small" id="fAvgFeeSub">已出場臨停車</div></div>

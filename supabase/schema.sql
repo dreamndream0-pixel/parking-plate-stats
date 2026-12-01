@@ -91,3 +91,17 @@ alter table public.events add column lot text not null default 'legacy';
 alter table public.gaps add column lot text not null default 'legacy';
 alter table public.monthly add column lot text not null default 'legacy';
 create index events_lot_time_idx on public.events (lot, taken_at);
+
+-- 機車進場台數（一台一個價格，不記車牌和出場）
+create table public.motos (
+  id bigint generated always as identity primary key,
+  lot text not null,
+  n int not null default 1 check (n between 1 and 500),
+  taken_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index motos_lot_time_idx on public.motos (lot, taken_at);
+alter table public.motos enable row level security;
+create policy motos_app on public.motos for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.motos from anon, authenticated;
+grant select, insert, delete on public.motos to anon;

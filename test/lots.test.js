@@ -24,3 +24,16 @@ test('兩個場地的資料互不影響', async () => {
   await a.replaceMonthly([]);
   assert.equal((await b.listMonthly()).length, 1);
 });
+
+test('機車進場台數：各場分開、可取消', async () => {
+  const { createStore } = await import('../lib/store.js');
+  const root = await createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'moto-')));
+  const a = root.forLot('ground'), b = root.forLot('basement');
+  await b.insertMoto({ n: 1, taken_at: '2026-12-01T01:00:00.000Z' });
+  const x = await b.insertMoto({ n: 5, taken_at: '2026-12-01T02:00:00.000Z' });
+  assert.equal((await b.allMotos()).reduce((s, m) => s + m.n, 0), 6);
+  assert.equal((await a.allMotos()).length, 0);
+  assert.equal(await a.deleteMoto(x.id), false);
+  assert.equal(await b.deleteMoto(x.id), true);
+  assert.equal((await b.allMotos()).length, 1);
+});

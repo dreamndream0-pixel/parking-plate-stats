@@ -225,5 +225,9 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .pd-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 8px 0; }
 .pd-form .plate-input { width: 100%; }
 #pdDiff { width: 100%; }
+.moto-card[hidden], .moto-line[hidden], .moto-only[hidden] { display: none; }
+.moto-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.moto-head b { font-size: 26px; }
+#motoAdd { width: 100%; touch-action: manipulation; margin-bottom: 8px; }
 .lot-choices { display: grid; gap: 12px; margin-top: 14px; }
 .meta-wrap { flex: 1; min-width: 0; }

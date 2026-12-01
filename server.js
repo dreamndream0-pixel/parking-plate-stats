@@ -264,6 +264,27 @@ async function handleApi(req, res, url) {
     return send(res, 200, { events: await describe([e], store), takenAt: t, timeSource: 'typed', photo: '' });
   }
 
+  // 機車：只記進場台數（有機車的場地才有）
+  const motosIn = async (from, to) => (lot.moto ? (await store.allMotos()).filter((x) => inRange(x.taken_at, from, to)) : []);
+  const motoSum = (list) => list.reduce((a, x) => a + x.n, 0);
+  if (url.pathname.startsWith('/api/moto') && !lot.moto) return send(res, 400, { error: '這個場地沒有機車' });
+  const motoState = async () => {
+    const list = await motosIn(url.searchParams.get('from'), url.searchParams.get('to'));
+    return { count: motoSum(list), last: list.at(-1) || null };
+  };
+  if (url.pathname === '/api/moto' && req.method === 'GET') return send(res, 200, await motoState());
+  if (url.pathname === '/api/moto' && req.method === 'POST') {
+    const { n = 1 } = await readJson(req, 10_000);
+    if (!Number.isInteger(n) || n < 1 || n > 500) return send(res, 400, { error: '台數要是 1～500 的整數' });
+    await store.insertMoto({ n, taken_at: new Date().toISOString() });
+    return send(res, 200, await motoState());
+  }
+  if (url.pathname === '/api/moto/undo' && req.method === 'POST') {
+    const { id } = await readJson(req, 10_000);
+    if (!(await store.deleteMoto(id))) return send(res, 404, { error: '這筆已經被取消了' });
+    return send(res, 200, await motoState());
+  }
+
   // 可能讀錯的車牌：相近的兩個號碼、模糊的照片
   if (url.pathname === '/api/plates/check' && req.method === 'GET') {
     return send(res, 200, findSuspects(await allEvents()));
@@ -365,6 +386,7 @@ async function handleApi(req, res, url) {
         monthlyInside: inside.filter((s) => s.monthly).length,
         tempInside: inside.filter((s) => !s.monthly).length,
       },
+      moto: lot.moto ? motoSum(await motosIn(from, to)) : null,
       sessions: list,
     });
   }
@@ -383,7 +405,17 @@ async function handleApi(req, res, url) {
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
     const result = summarizeFees(sessions, { from, to, now, rate, freeMin });
     const days = dailyReport(sessions, { from, to, now, rate, freeMin, tzOffsetMin: num('tzo', 480) });
-    return send(res, 200, { rate, freeMin, now: new Date(now).toISOString(), ...result, days });
+    const tz = num('tzo', 480);
+    const motos = await motosIn(from, to);
+    const ymd = (t) => new Date(Date.parse(t) + tz * 60e3).toISOString().slice(0, 10);
+    for (const d of days) d.moto = 0;
+    for (const x of motos) {
+      const d = days.find((y) => y.date === ymd(x.taken_at));
+      if (d) d.moto += x.n;
+      else days.push({ date: ymd(x.taken_at), today: ymd(x.taken_at) === ymd(new Date(now).toISOString()), entries: 0, monthlyEntries: 0, tempEntries: 0, revenue: 0, pending: 0, estCars: 0, peak: 0, avgInside: 0, hourly: Array(24).fill(0), moto: x.n });
+    }
+    days.sort((a, b) => a.date.localeCompare(b.date));
+    return send(res, 200, { moto: lot.moto ? motoSum(motos) : null, rate, freeMin, now: new Date(now).toISOString(), ...result, days });
   }
 
   // 匯出 Excel（合計密碼）：只放原始進出資料
@@ -393,7 +425,7 @@ async function handleApi(req, res, url) {
     if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
     const tzo = Number(url.searchParams.get('tzo'));
     const rows = rawRows(pairSessions(await allEvents()), { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
-    const buf = await buildRawXlsx(rows, { tzOffsetMin: Number.isFinite(tzo) && url.searchParams.get('tzo') ? tzo : 480 });
+    const buf = await buildRawXlsx(rows, { tzOffsetMin: Number.isFinite(tzo) && url.searchParams.get('tzo') ? tzo : 480, motos: lot.moto ? await motosIn(url.searchParams.get('from'), url.searchParams.get('to')) : null });
     return send(res, 200, buf, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="parking-${lot.id}.xlsx"`,

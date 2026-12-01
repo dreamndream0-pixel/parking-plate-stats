@@ -139,6 +139,7 @@ async function showTab(name) {
   $('#menuBtn').classList.toggle('active', ['monthly', 'fees'].includes(name));
   $$('.panel').forEach((p) => (p.hidden = p.id !== `tab-${name}`));
   if (name !== 'fees') store.set('tab', name); // 合計不記住，下次打開網頁不會直接停在合計
+  if (name === 'upload') loadMoto();
   if (name === 'stats') loadStats();
   if (name === 'events') loadEvents();
   if (name === 'monthly') loadMonthly();
@@ -501,6 +502,8 @@ async function loadStats() {
   let data;
   try { data = await api(`/api/stats?${p}`); } catch (err) { $('#anomaly').textContent = err.message; return; }
   const s = data.summary;
+  $('#kMotoCard').hidden = data.moto == null;
+  $('#kMoto').textContent = data.moto ?? '';
   $('#kIn').textContent = s.entries;
   $('#kOut').textContent = s.exits;
   $('#kInside').textContent = s.insideNow;
@@ -796,6 +799,56 @@ async function loadGap() {
 }
 setInterval(() => { if (gap && !gap.end_at) renderGap(); }, 60000);
 
+// ---------- 機車進場台數（只有地下場） ----------
+const hasMoto = () => !!LOTS.find((l) => l.id === lot)?.moto;
+let motoLast = null;
+let motoBusy = 0;
+let motoChain = Promise.resolve();
+const motoToday = () => { const d = localDate(new Date()); return `from=${encodeURIComponent(dayStartIso(d))}&to=${encodeURIComponent(dayEndIso(d))}`; };
+function showMoto(r) {
+  motoLast = r.last;
+  // 連按時先顯示還沒送到的台數，全部送完再以伺服器的數字為準
+  if (!motoBusy) $('#motoN').textContent = r.count;
+  $('#motoUndo').disabled = !motoLast || motoBusy > 0;
+  $('#motoHint').textContent = motoLast ? `上一筆：${fmtTime(motoLast.taken_at).slice(6)}，${motoLast.n} 台` : '進場一台按一下，不用拍照，出場不用記。';
+}
+async function loadMoto() {
+  $('#motoCard').hidden = !hasMoto();
+  $$('.moto-only').forEach((el) => { el.hidden = !hasMoto(); });
+  if (!hasMoto() || motoBusy) return;
+  const my = lot;
+  try { const r = await api(`/api/moto?${motoToday()}`); if (my === lot) showMoto(r); } catch (err) { $('#motoHint').textContent = err.message; }
+}
+// 一筆一筆照順序送，連按也不會漏
+function motoSend(n) {
+  const my = lot;
+  motoBusy++;
+  $('#motoUndo').disabled = true;
+  $('#motoN').textContent = (Number($('#motoN').textContent) || 0) + n;
+  motoChain = motoChain.then(async () => {
+    let r;
+    try { r = await api(`/api/moto?${motoToday()}`, { lot: my, method: 'POST', body: JSON.stringify({ n }) }); }
+    catch (err) { alert(`機車 ${n} 台沒有確認記錄成功（${err.message}），請看重新讀取後的台數，少了再補按。`); }
+    motoBusy--;
+    if (my !== lot) return;
+    if (r) showMoto(r); else await loadMoto();
+  });
+}
+$('#motoAdd').addEventListener('click', () => motoSend(1));
+$('#motoMany').addEventListener('click', () => {
+  const v = prompt('要加幾台機車？');
+  if (v == null || !v.trim()) return;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 500) return alert('請輸入 1～500 的整數');
+  motoSend(n);
+});
+$('#motoUndo').addEventListener('click', async () => {
+  if (!motoLast || motoBusy || !confirm(`取消 ${fmtTime(motoLast.taken_at).slice(6)} 的 ${motoLast.n} 台機車？`)) return;
+  try { showMoto(await api(`/api/moto/undo?${motoToday()}`, { method: 'POST', body: JSON.stringify({ id: motoLast.id }) })); }
+  catch (err) { alert(err.message); loadMoto(); }
+});
+setInterval(() => { if (lot && !document.hidden && !$('#tab-upload').hidden) loadMoto(); }, 60000); // 別支手機加的也會更新
+
 // ---------- 合計（臨停收費） ----------
 // 合計密碼只放在記憶體：重新整理網頁或按「鎖上」就要重新輸入
 let feePw = '';
@@ -889,7 +942,11 @@ async function loadFees() {
   if (my !== feeLoading) return;
   $('#fExited').textContent = money(r.exited.amount);
   $('#fInside').textContent = money(r.inside.amount);
-  $('#fTotal').textContent = money(r.total);
+  const motoFee = Number($('#motoFee').value) || 0;
+  const motoIncome = (r.moto || 0) * motoFee;
+  $('#fTotal').textContent = money(r.total + motoIncome);
+  $('#fMotoN').textContent = r.moto ?? '';
+  $('#fMoto').textContent = motoFee ? `${money(motoIncome)}（每台 ${money(motoFee)}，已含在合計）` : '未填單價，沒有算進合計';
   $('#fAvgFee').textContent = r.exited.count ? money(r.exited.avgFee) : '–';
   $('#fAvgDur').textContent = r.exited.count ? `${(r.exited.avgMin / 60).toFixed(1)} 小時` : '–';
   const est = r.estimated.count ? `（不含盤點 ${r.estimated.count} 台）` : '';
@@ -924,6 +981,7 @@ function renderUsage(r) {
   const cap = Number($('#feeCap').value) || 0;
   const pct = (n) => (cap ? `${Math.round((n / cap) * 100)}%` : '');
   const days = r.days.filter((d) => d.entries > 0);
+  const motoFee = r.moto == null ? 0 : Number($('#motoFee').value) || 0;
   const full = days.filter((d) => !d.today);
   const today = days.find((d) => d.today);
 
@@ -950,8 +1008,13 @@ function renderUsage(r) {
   $('#eMLabel').textContent = `月租 ${mCap} 格`;
   $('#eMDay').textContent = mFee ? money(Math.round(mMonth / 30)) : '未填';
   $('#eMMonth').textContent = mFee ? money(mMonth) : '未填';
-  $('#eDay').textContent = money(Math.round(perDay + mMonth / 30));
-  $('#eMonth').textContent = money(Math.round(perDay * 30 + mMonth));
+  // 機車：跟臨停用同樣的日子平均
+  const motoDays = full.length ? full : today ? [today] : r.days.filter((d) => d.moto);
+  const motoDay = motoDays.length ? (motoDays.reduce((a, d) => a + d.moto, 0) / motoDays.length) * motoFee : 0;
+  $('#eMotoDay').textContent = motoFee ? money(Math.round(motoDay)) : '未填';
+  $('#eMotoMonth').textContent = motoFee ? money(Math.round(motoDay * 30)) : '未填';
+  $('#eDay').textContent = money(Math.round(perDay + motoDay + mMonth / 30));
+  $('#eMonth').textContent = money(Math.round((perDay + motoDay) * 30 + mMonth));
   if (!mFee) $('#eNote').textContent = `${$('#eNote').textContent} 月租費還沒填，上面只算臨停。`.trim();
 
   // 使用率
@@ -975,14 +1038,15 @@ function renderUsage(r) {
   $('#uLegend').innerHTML = `<span class="sw" style="background:var(--accent)"></span>平均在場台數${cap ? `　<span style="color:var(--err)">- - 滿車 ${cap} 格</span>` : ''}`;
 
   // 每天明細
-  $('#dBody').innerHTML = days.slice().reverse().map((d) => `<tr>
+  $('#dBody').innerHTML = r.days.filter((d) => d.entries > 0 || d.moto).reverse().map((d) => `<tr>
     <td>${d.date.slice(5).replace('-', '/')}${d.today ? ' <span class="tag in">今天</span>' : ''}</td>
     <td>${d.tempEntries}</td>
     <td>${d.monthlyEntries}</td>
+    ${r.moto == null ? '' : `<td>${d.moto}${motoFee && d.moto ? `<div class="small">${money(d.moto * motoFee)}</div>` : ''}</td>`}
     <td class="money">${money(d.revenue)}${d.today && d.pending ? `<div class="small">＋在場 ${money(d.pending)}</div>` : ''}${d.estCars ? `<div class="small">盤點 ${d.estCars} 台 ${money(d.estMin)}～${money(d.estMax)} 未計</div>` : ''}</td>
     <td>${d.peak} 台${cap ? ` <span class="small">${pct(d.peak)}</span>` : ''}</td>
     <td>${d.avgInside} 台${cap ? ` <span class="small">${pct(d.avgInside)}</span>` : ''}</td>
-  </tr>`).join('') || '<tr><td colspan="6" class="small">沒有資料</td></tr>';
+  </tr>`).join('') || '<tr><td colspan="7" class="small">沒有資料</td></tr>';
 }
 
 function setFeeRange(kind) {
@@ -1001,9 +1065,9 @@ const feeKey = (k) => `${k}@${lot}`;
 function loadFeeSettings() {
   $('#feeRate').value = store.get(feeKey('feeRate'), '15');
   $('#feeFree').value = store.get(feeKey('feeFree'), '15');
-  ['feeCap', 'mCap', 'mFee'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
+  ['feeCap', 'mCap', 'mFee', 'motoFee'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
 }
-['#feeCap', '#mCap', '#mFee'].forEach((s) => $(s).addEventListener('input', () => {
+['#feeCap', '#mCap', '#mFee', '#motoFee'].forEach((s) => $(s).addEventListener('input', () => {
   store.set(feeKey(s.slice(1)), $(s).value);
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
@@ -1047,6 +1111,11 @@ function selectLot(id) {
   suspects = [];
   $('#plateTodo').hidden = true;
   checkPlates();
+  motoLast = null;
+  $('#motoN').textContent = '–';
+  $('#motoUndo').disabled = true;
+  $('#kMotoCard').hidden = true;
+  loadMoto();
   if (!started) {
     started = true;
     setFeeRange('today');
