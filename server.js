@@ -189,7 +189,7 @@ async function handleApi(req, res, url) {
       return send(res, 200, await readMonthlyList(m[2], m[1]));
     } catch (err) {
       console.error('名單辨識失敗：', err);
-      return send(res, 502, { error: `名單辨識失敗：${err.message}` });
+      return send(res, 502, { error: aiError("名單辨識失敗", err) });
     }
   }
 
@@ -218,7 +218,7 @@ async function handleApi(req, res, url) {
       ai = MOCK ? mockRecognize(filename) : await recognizePlates(b64, mediaType);
     } catch (err) {
       console.error('AI 辨識失敗：', err);
-      return send(res, 502, { error: `AI 辨識失敗：${err.message}` });
+      return send(res, 502, { error: aiError("AI 辨識失敗", err) });
     }
 
     // 只記錄最主要（最近、最大）的那台車，背景停著的車不算
@@ -418,3 +418,13 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`停車統計系統已啟動：http://localhost:${PORT}（資料存放：${rootStore.kind}）${MOCK ? '（模擬模式，不呼叫 AI）' : ''}`);
 });
+
+// 給現場人員看的 AI 錯誤說明（原始錯誤在主機紀錄裡）
+function aiError(what, err) {
+  const msg = String(err?.message || '');
+  const why = err?.status === 401 ? 'AI 金鑰失效，請通知管理員更換'
+    : /credit balance/i.test(msg) ? 'AI 額度用完，請通知管理員儲值'
+    : err?.status === 429 || err?.status === 529 ? 'AI 忙線中，請稍後按重試'
+    : msg.slice(0, 120);
+  return `${what}：${why}`;
+}

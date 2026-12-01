@@ -92,7 +92,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .queue, .events { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .item { display: grid; grid-template-columns: 84px 1fr; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
 .item img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; background: var(--line); cursor: zoom-in; }
-.item .meta { min-width: 0; display: grid; gap: 4px; align-content: start; }
+.item .meta { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 4px; align-content: start; }
 .plate { font: 700 20px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 1px; }
 .plate-input { font: 700 18px ui-monospace, Consolas, monospace; width: 9.5em; text-transform: uppercase; }
 .small { font-size: 13px; color: var(--muted); }
