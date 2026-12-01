@@ -1005,8 +1005,9 @@ function feeParams() {
   p.set('free', $('#feeFree').value || '15');
   if (holidayDefault() != null) {
     p.set('hrate', $('#feeHoliday').value || String(holidayDefault()));
-    p.set('hdays', holidays().join(','));
   }
+  p.set('hdays', holidays().join(','));
+  for (const [k, id] of [['capw', 'capWeekday'], ['caph', 'capHoliday']]) if ($('#' + id).value) p.set(k, $('#' + id).value);
   p.set('tzo', String(-new Date().getTimezoneOffset()));
   return p;
 }
@@ -1104,7 +1105,7 @@ async function loadFees() {
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
     <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : '<span class="tag in">在場內</span>'}</td>
     <td>${fmtDur(x.minutes)}</td>
-    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}` : '免費'}</td>
+    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
 
@@ -1223,10 +1224,10 @@ function loadFeeSettings() {
   $('#feeHoliday').value = store.get(feeKey('feeHoliday'), String(holidayDefault() ?? ''));
   $('#feeRate').value = store.get(feeKey('feeRate'), '15');
   $('#feeFree').value = store.get(feeKey('feeFree'), '15');
-  ['feeCap', 'mCap', 'mFee', 'motoFee'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
+  ['feeCap', 'mCap', 'mFee', 'motoFee', 'capWeekday', 'capHoliday'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
   renderHolidays();
 }
-['#feeCap', '#mCap', '#mFee', '#motoFee'].forEach((s) => $(s).addEventListener('input', () => {
+['#feeCap', '#mCap', '#mFee', '#motoFee', '#capWeekday', '#capHoliday'].forEach((s) => $(s).addEventListener('input', () => {
   store.set(feeKey(s.slice(1)), $(s).value);
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);

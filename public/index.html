@@ -195,7 +195,13 @@
       假日每半小時 <input type="number" id="feeHoliday" class="num" min="0" step="1" inputmode="numeric"> 元
       <span class="small" id="feePerHour"></span>
     </div>
-    <div class="row holiday-only" hidden>
+    <div class="row">
+      每日最高上限：平日 <input type="number" id="capWeekday" class="num" min="0" step="1" inputmode="numeric" placeholder="不限"> 元
+    </div>
+    <div class="row">
+      每日最高上限：假日 <input type="number" id="capHoliday" class="num" min="0" step="1" inputmode="numeric" placeholder="不限"> 元
+    </div>
+    <div class="row">
       <label>加國定假日 <input type="date" id="holAdd"></label> <button type="button" class="btn sm" id="holBtn">加入</button>
       <span id="holList"></span>
     </div>
@@ -209,7 +215,7 @@
     <div class="row moto-only" hidden>
       🏍 機車每台 <input type="number" id="motoFee" class="num" min="0" step="1" inputmode="numeric" placeholder="填金額"> 元
     </div>
-    <p class="hint">月租車不收費。超過免費時間就從進場開始算，不滿半小時算半小時。<span class="holiday-only" hidden>星期六、日自動算假日，國定假日請自己加；跨平日和假日的車，每半小時依當時的日子分開算。</span></p>
+    <p class="hint">月租車不收費。超過免費時間就從進場開始算，不滿半小時算半小時。星期六、日自動算假日，國定假日請自己加；<span class="holiday-only" hidden>跨平日和假日的車，每半小時依當時的日子分開算。</span>每日上限以當天 0 點～24 點計算，過了半夜 12 點重新算；空白就是沒有上限。</p>
   </div>
 
   <div class="card earn">

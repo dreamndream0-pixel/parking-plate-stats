@@ -109,3 +109,22 @@ test('假日費率：六日與國定假日，跨日分段算', () => {
   assert.deepEqual(days.map((d) => [d.date, d.holiday, d.revenue, d.pending]), [['2026-12-04', false, 0, 0], ['2026-12-05', true, 70, 40]]);
   assert.equal(summarizeFees(sessions, { now }).byDay, null);
 });
+
+test('每日最高上限：平日、假日分開，半夜 12 點重新算', () => {
+  const opts = { rate: 15, holidayRate: 20, isHoliday: holidayChecker(480), capWeekday: 200, capHoliday: 250 };
+  const at = (s) => Date.parse(s + '+08:00');
+  assert.equal(feeFor(6 * 60, opts, at('2026-12-02T08:00')), 180); // 沒到上限
+  assert.equal(feeFor(10 * 60, opts, at('2026-12-02T08:00')), 200); // 平日 300 → 200
+  assert.equal(feeFor(10 * 60, opts, at('2026-12-05T08:00')), 250); // 假日 400 → 250
+  assert.equal(feeFor(26 * 60, opts, at('2026-12-02T08:00')), 400); // 兩個平日：200＋200
+  assert.equal(feeFor(26 * 60, opts, at('2026-12-04T08:00')), 450); // 週五 200＋週六 250
+  assert.equal(feeFor(10 * 60, { ...opts, capWeekday: 0 }, at('2026-12-02T08:00')), 300); // 沒填
+  // 沒有假日費率的場地，假日上限一樣有效
+  assert.equal(feeFor(10 * 60, { ...opts, holidayRate: undefined, capHoliday: 220 }, at('2026-12-05T08:00')), 220);
+  const iso = (s) => new Date(at(s)).toISOString();
+  const s = [{ plate: 'A', status: 'done', entry_time: iso('2026-12-02T08:00'), exit_time: iso('2026-12-02T18:00'), monthly: null }];
+  const r = summarizeFees(s, { now: at('2026-12-02T20:00'), ...opts });
+  assert.equal(r.total, 200);
+  assert.equal(r.rows[0].capped, true);
+  assert.equal(dailyReport(s, { now: at('2026-12-02T20:00'), ...opts })[0].revenue, 200);
+});
