@@ -99,6 +99,8 @@ async function describe(inserted, store) {
   });
 }
 
+const uploadsNow = new Map(); // 正在處理的照片，避免斷線重傳時同一張同時處理兩次
+
 // ---------- API ----------
 async function handleApi(req, res, url) {
   // 給 UptimeRobot 定時連線：讓 Render 不休眠，也順便讀一下資料庫讓 Supabase 不被暫停（不需要密碼、不回傳任何資料）
@@ -204,7 +206,7 @@ async function handleApi(req, res, url) {
   // 上傳照片 → AI 辨識 → 存事件
   if (url.pathname === '/api/upload' && req.method === 'POST') {
     const body = await readJson(req);
-    const { image, saveImage, direction, takenAt, timeSource = 'upload', filename = '', gate = '', gapId = null } = body;
+    const { image, saveImage, direction, takenAt, timeSource = 'upload', filename = '', gate = '', gapId = null, key = '' } = body;
     // 盤點中拍的照片：記在這次空檔底下
     const gap = gapId ? await store.getGap(gapId) : null;
     if (gapId && (!gap || !gap.end_at || gap.audit_done)) return send(res, 400, { error: '盤點已結束，請改用進場／出場按鈕' });
@@ -220,7 +222,18 @@ async function handleApi(req, res, url) {
     const small = String(saveImage || '').match(/^data:image\/jpeg;base64,(.+)$/);
     const buf = Buffer.from(small ? small[1] : b64, 'base64');
 
-    const photo = `${t.slice(0, 10)}/${t.replace(/[:.]/g, '-')}_${crypto.randomBytes(3).toString('hex')}.jpg`;
+    // 手機給每張照片一個固定的 key：重傳同一張時檔名相同，已經記過就直接回傳，不會重複記
+    const keyed = /^[0-9a-f]{16}$/.test(key);
+    const photo = `${t.slice(0, 10)}/${t.replace(/[:.]/g, '-')}_${keyed ? key : crypto.randomBytes(3).toString('hex')}.jpg`;
+    const lockId = `${lot.id}/${photo}`;
+    while (uploadsNow.has(lockId)) await uploadsNow.get(lockId);
+    let release;
+    uploadsNow.set(lockId, new Promise((r) => { release = r; }));
+    try {
+    if (keyed) {
+      const old = await store.eventsByPhoto(photo);
+      if (old.length) return send(res, 200, { events: await describe(old, store), note: '', takenAt: t, timeSource: src, photo, again: true });
+    }
     let ai;
     try {
       ai = MOCK ? mockRecognize(filename) : await recognizePlates(b64, mediaType);
@@ -248,6 +261,7 @@ async function handleApi(req, res, url) {
 
     const created = await describe(inserted, store);
     return send(res, 200, { events: created, note: ai.note, model: ai.model, takenAt: t, timeSource: src, photo });
+    } finally { uploadsNow.delete(lockId); release(); }
   }
 
   // 手動輸入車牌（沒有照片），時間用現在

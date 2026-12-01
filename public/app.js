@@ -98,7 +98,7 @@ async function request(path, opts = {}) {
     if (password) return request(path, opts);
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `錯誤 ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `錯誤 ${res.status}`), { status: res.status });
   return data;
 }
 const photoUrl = (p) => `/photos/${p}${password ? `?k=${encodeURIComponent(password)}` : ''}`;
@@ -164,7 +164,7 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMen
 // ---------- 上傳 ----------
 // 縮圖到長邊 1280px、JPEG 品質 0.7 再上傳：實測 1280 辨識結果與原圖相同，1024 以下遠景車牌開始讀錯；stampDate 有值時把時間印在右下角
 async function shrink(file, stampDate, max = 1280) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file)).catch(() => null);
   if (!bmp) return { dataUrl: await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); }) };
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
@@ -217,49 +217,162 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
   const files = [...fileList];
   const jobLot = lot; // 選照片當下的場地
   if (!files.length) return;
-  // 先讀每張的拍攝時間，再依時間排序上傳
-  const jobs = await Promise.all(files.map(async (file) => {
+  // 先讀每張的拍攝時間，再依時間排序上傳（一張一張讀，照片多時手機才不會撐爆）
+  const jobs = [];
+  reading += files.length;
+  showProgress();
+  for (const file of files) {
+    const base = { file, dir: direction, gapId, lot: jobLot };
     // 即時拍照：用按下拍照的這一刻，並把時間印在照片上
-    if (fromCamera) return { file, takenAt: new Date(), timeSource: 'camera', stamp: true, dir: direction, gapId };
-    // 從相簿選：用照片裡隱藏的拍攝時間（EXIF）
-    const exif = await readExifDate(file);
-    if (exif) return { file, takenAt: exif.date, timeSource: 'exif', dir: direction, gapId };
-    const takenAt = file.lastModified ? new Date(file.lastModified) : new Date();
-    return { file, takenAt, timeSource: file.lastModified ? 'file' : 'upload', dir: direction, gapId };
-  }));
-  jobs.sort((a, b) => a.takenAt - b.takenAt);
+    if (fromCamera) jobs.push({ ...base, takenAt: new Date(), timeSource: 'camera', stamp: true });
+    else {
+      // 從相簿選：用照片裡隱藏的拍攝時間（EXIF）
+      const exif = await readExifDate(file);
+      if (exif) jobs.push({ ...base, takenAt: exif.date, timeSource: 'exif' });
+      else jobs.push({ ...base, takenAt: file.lastModified ? new Date(file.lastModified) : new Date(), timeSource: file.lastModified ? 'file' : 'upload' });
+    }
+    reading--;
+    showProgress();
+  }
+  jobs.sort((x, y) => x.takenAt - y.takenAt);
 
-  const items = jobs.map((j) => {
+  for (const job of jobs) {
+    // 每張照片固定的 key：斷線重傳、或同一張照片重選，伺服器都認得，不會重複記
+    job.key = await photoKey(job);
     const li = document.createElement('li');
     li.className = 'item';
-    li.innerHTML = `<img alt=""><div class="meta-wrap"><div class="small lot-tag">${esc(lotName(jobLot))}</div><div class="meta"><div class="small">${esc(fmtTime(j.takenAt.toISOString()))}・${SRC_TEXT[j.timeSource]}</div><div>辨識中…</div></div></div>`;
-    const img = $('img', li);
-    img.src = URL.createObjectURL(j.file);
-    img.dataset.src = img.src; // 上傳前先能放大看原圖
+    li.innerHTML = `<img alt=""><div class="meta-wrap"><div class="small lot-tag">${esc(lotName(jobLot))}</div><div class="meta"><div class="small">${esc(fmtTime(job.takenAt.toISOString()))}・${SRC_TEXT[job.timeSource]}</div><div>排隊中…</div></div></div>`;
+    // 不直接掛原圖（一張要幾十 MB 記憶體），縮圖做好才顯示；點開才看原圖
+    job.url = URL.createObjectURL(job.file);
+    $('img', li).dataset.src = job.url;
     $('#queue').prepend(li);
-    const job = { ...j, li, lot: jobLot };
-    if (job.gapId) auditJobs.set(job, 'wait');
-    return job;
-  });
+    job.li = li;
+    enqueue(job);
+  }
+}
 
-  // 同時最多 3 張
-  let i = 0;
-  const worker = async () => { while (i < items.length) await uploadOne(items[i++]); };
-  uploading++;
-  try { await Promise.all([worker(), worker(), worker()]); } finally { uploading--; }
-  if (!uploading && jobLot === lot) checkPlates(true);
+async function photoKey(job) {
+  const hex = (u8) => [...u8].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  // 只有相簿照片（有拍攝時間）能用檔案內容認；即時拍照每次都是新的一張
+  if (job.timeSource !== 'exif' || !crypto.subtle) return hex(crypto.getRandomValues(new Uint8Array(8)));
+  const text = [job.file.name, job.file.size, job.takenAt.toISOString(), job.dir, job.gapId ?? ''].join('|');
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+}
+
+// ---------- 上傳排隊：同時最多 3 張，斷線自動重試 ----------
+const pending = [];
+let reading = 0;
+let total = 0;
+let done = 0;
+const failed = new Set();
+function enqueue(job) {
+  total++;
+  if (job.gapId) auditJobs.set(job, 'wait');
+  pending.push(job);
+  pump();
+}
+function pump() {
+  while (uploading < 3 && pending.length) {
+    const job = pending.shift();
+    uploading++;
+    uploadOne(job).finally(() => {
+      uploading--;
+      done++;
+      if (!uploading && !pending.length && !reading) {
+        total = done = 0;
+        wake?.release().catch(() => {});
+        wake = null;
+        if (job.lot === lot) checkPlates(!failed.size); // 還有沒傳成功的就先不跳視窗
+      }
+      pump();
+    });
+  }
+  if (total) keepAwake();
+  showProgress();
+}
+function retryFailed() {
+  const list = [...failed];
+  failed.clear();
+  for (const job of list) { setState(job, '排隊中…'); enqueue(job); }
+}
+window.addEventListener('online', retryFailed);
+$('#upRetry').addEventListener('click', retryFailed);
+window.addEventListener('beforeunload', (e) => { if (reading || total || failed.size) e.preventDefault(); });
+
+// 上傳中不讓螢幕自動關掉：一關掉 iPhone 就會暫停上傳
+let wake = null;
+async function keepAwake() {
+  if (wake || document.hidden || !navigator.wakeLock) return;
+  wake = { release: async () => {} };
+  try {
+    const w = await navigator.wakeLock.request('screen');
+    if (!total) return void w.release();
+    wake = w;
+    w.addEventListener('release', () => { if (wake === w) wake = null; });
+  } catch { wake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && total) keepAwake(); });
+
+function showProgress() {
+  const busy = reading || total;
+  $('#upProg').hidden = !busy && !failed.size;
+  $('#upProg').classList.toggle('bad', !busy && failed.size > 0);
+  $('#upText').textContent = (reading ? `讀取照片中，還有 ${reading} 張` : total ? `上傳中 ${done}／${total}，請不要關螢幕或切到別的 App` : '')
+    + (failed.size ? `${busy ? '；' : ''}有 ${failed.size} 張沒傳成功` : '');
+  $('#upBar').style.width = `${total ? (done / total) * 100 : 0}%`;
+  $('#upRetry').hidden = !failed.size;
+}
+const setState = (job, text) => { $('.meta', job.li).innerHTML = `<div class="small">${esc(fmtTime(job.takenAt.toISOString()))}・${SRC_TEXT[job.timeSource]}</div><div>${esc(text)}</div>`; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 縮圖一次只做一張，三張同時解原圖 iPhone 容易記憶體不足
+let shrinkChain = Promise.resolve();
+function prepare(job) {
+  const p = shrinkChain.then(async () => {
+    const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null);
+    job.body = JSON.stringify({ image: dataUrl, saveImage: canvas ? saveCopy(canvas) : undefined, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId, key: job.key });
+    if (canvas) {
+      const c = document.createElement('canvas');
+      const k = 168 / Math.min(canvas.width, canvas.height);
+      c.width = Math.round(canvas.width * k);
+      c.height = Math.round(canvas.height * k);
+      c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+      $('img', job.li).src = c.toDataURL('image/jpeg', 0.6);
+      canvas.width = canvas.height = c.width = c.height = 0; // 馬上還記憶體
+      job.thumb = true;
+    }
+  });
+  shrinkChain = p.catch(() => {});
+  return p;
+}
+
+// 45 秒沒回應就放棄這次；斷線、逾時、伺服器忙線自動再試
+const RETRY_SEC = [1, 3, 6, 12, 20];
+async function sendPhoto(job) {
+  for (let n = 0; ; n++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 45000);
+    try {
+      return await api('/api/upload', { lot: job.lot, method: 'POST', body: job.body, signal: ctl.signal });
+    } catch (err) {
+      const net = !err.status;
+      if (n >= RETRY_SEC.length || !(net || err.status >= 500) || /金鑰|額度/.test(err.message)) {
+        throw net ? new Error('網路不穩，沒有傳成功') : err;
+      }
+      setState(job, `網路不穩，自動重試第 ${n + 1} 次…`);
+      await sleep(RETRY_SEC[n] * 1000);
+      setState(job, '上傳、辨識中…');
+    } finally { clearTimeout(timer); }
+  }
 }
 
 async function uploadOne(job) {
   const meta = $('.meta', job.li);
-  if (job.gapId) auditJobs.set(job, 'wait');
   try {
-    const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null);
-    const r = await api('/api/upload', {
-      lot: job.lot,
-      method: 'POST',
-      body: JSON.stringify({ image: dataUrl, saveImage: canvas ? saveCopy(canvas) : undefined, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId }),
-    });
+    setState(job, '上傳、辨識中…');
+    if (!job.body) await prepare(job);
+    const r = await sendPhoto(job);
+    job.body = null;
     let head = `<div class="small">${esc(fmtTime(r.takenAt))}・${SRC_TEXT[r.timeSource] || ''}</div>`;
     if (r.timeSource === 'file' || r.timeSource === 'upload') {
       head += `<div class="warnbox">⚠ 照片裡沒有拍攝時間，這是選取照片的時間，可能不準，請到「照片紀錄」修正</div>`;
@@ -278,8 +391,9 @@ async function uploadOne(job) {
     const img = $('img', job.li);
     img.dataset.photo = r.photo;
     delete img.dataset.src;
-    img.src = photoUrl(r.photo);
-    if (job.gapId && job.lot === lot && gap?.id === job.gapId) { auditCount += r.events.length; renderGap(); }
+    if (!job.thumb) img.src = photoUrl(r.photo); // 有縮圖就不用再下載一次
+    URL.revokeObjectURL(job.url);
+    if (job.gapId && job.lot === lot && gap?.id === job.gapId && !(r.again && auditIds.has(r.events[0].id))) { auditCount += r.events.length; for (const e of r.events) auditIds.add(e.id); renderGap(); }
     // 車子已在場內又拍了進場 → 跳通知問要不要改成出場
     for (const e of r.events) {
       if (e.resolved !== 'recheck' || job.gapId) continue;
@@ -296,8 +410,9 @@ async function uploadOne(job) {
     const retry = document.createElement('button');
     retry.className = 'btn sm';
     retry.textContent = '重試';
-    retry.onclick = () => { meta.innerHTML = '<div>辨識中…</div>'; uploadOne(job); };
+    retry.onclick = () => { failed.delete(job); setState(job, '排隊中…'); enqueue(job); };
     meta.append(retry);
+    failed.add(job);
   }
 }
 
@@ -688,6 +803,7 @@ $('#mSave').addEventListener('click', async () => {
 // 狀態：沒有離開（gap = null）→ 離開中（沒有 end_at）→ 盤點中（有 end_at）→ 完成（顯示結果）
 let gap = null;
 let auditCount = 0;
+let auditIds = new Set();
 let gapResult = null;
 
 const since = (iso) => {
@@ -745,6 +861,7 @@ function renderGap() {
 async function finishAudit() {
   const st = [...auditJobs].filter(([j]) => j.gapId === gap?.id).map(([, v]) => v);
   const n = (v) => st.filter((x) => x === v).length;
+  if (reading) return alert(`還有 ${reading} 張照片在讀取中，請等全部完成再按。`);
   if (n('wait')) return alert(`還有 ${n('wait')} 張盤點照片在辨識中，請等全部完成再按。`);
   if (n('fail')) return alert(`有 ${n('fail')} 張盤點照片上傳失敗，請先按「重試」，不然那些車會被記成出場。`);
   await checkPlates();
@@ -765,7 +882,7 @@ async function finishAudit() {
 async function gapAction(action) {
   try {
     const r = await api(`/api/gap/${action}`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
-    if (action === 'return') auditCount = 0;
+    if (action === 'return') { auditCount = 0; auditIds = new Set(); }
     if (action === 'finish') {
       gapResult = r;
       gap = null;
@@ -787,6 +904,7 @@ async function loadGap() {
       // 重新整理後，算回這次盤點已拍幾台
       const { events } = await api(`/api/events?gap=${gap.id}`);
       auditCount = events.length;
+      auditIds = new Set(events.map((e) => e.id));
     }
   } catch {}
   renderGap();

@@ -231,3 +231,11 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 #motoAdd { width: 100%; touch-action: manipulation; margin-bottom: 8px; }
 .lot-choices { display: grid; gap: 12px; margin-top: 14px; }
 .meta-wrap { flex: 1; min-width: 0; }
+
+/* 上傳進度：固定在畫面下方 */
+.upprog { position: sticky; bottom: 10px; z-index: 3; margin-top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15); }
+.upprog[hidden] { display: none; }
+.upprog .inline { justify-content: space-between; }
+.upprog.bad { border-color: var(--warn); }
+.upprog .bar { height: 6px; margin-top: 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.upprog .bar > div { height: 100%; width: 0; background: #16a34a; transition: width .3s; }

@@ -1,9 +1,15 @@
 // 從照片檔讀出拍攝時間（EXIF DateTimeOriginal），支援 JPEG 和 iPhone 的 HEIC，不需要外部套件。
 // 回傳 { date: Date, source: 'exif' } 或 null。
 export async function readExifDate(file) {
+  // JPEG 的 EXIF 在檔頭，先只讀前 256 KB；找不到（或是 HEIC）才讀整個檔案
+  const head = file.size > 256 * 1024 ? await scan(file, 256 * 1024, true) : null;
+  return head || scan(file, 16 * 1024 * 1024, false);
+}
+
+async function scan(file, max, jpegOnly) {
   try {
     // HEIC 的 EXIF 可能不在檔頭，整個檔案讀進來找（手機照片通常 1–5MB）
-    const limit = Math.min(file.size, 16 * 1024 * 1024);
+    const limit = Math.min(file.size, max);
     const bytes = new Uint8Array(await file.slice(0, limit).arrayBuffer());
     const v = new DataView(bytes.buffer);
 
@@ -22,6 +28,7 @@ export async function readExifDate(file) {
       }
     }
 
+    if (jpegOnly) return null;
     // HEIC 或其他格式：找 "Exif\0\0" 標記，後面接著 TIFF 資料
     for (let i = 0; i + 10 < bytes.length; i++) {
       if (bytes[i] === 0x45 && bytes[i + 1] === 0x78 && bytes[i + 2] === 0x69 && bytes[i + 3] === 0x66 && bytes[i + 4] === 0 && bytes[i + 5] === 0) {
