@@ -9,6 +9,7 @@ import { createStore } from './lib/store.js';
 import { pairSessions, resolveDirections, normalizePlate } from './lib/pairing.js';
 import { recognizePlates, mockRecognize } from './lib/recognize.js';
 import { buildMatcher, normalizeMask, readMonthlyList } from './lib/monthly.js';
+import { auditReport } from './lib/audit.js';
 import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
 import { summarizeFees, dailyReport, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
@@ -144,14 +145,21 @@ async function handleApi(req, res, url) {
     if (!open.end_at) await store.updateGap(open.id, { end_at: new Date().toISOString() });
     return send(res, 200, { gap: await store.getGap(open.id) });
   }
+  // 完成前先看：會有哪些車被記成出場
+  if (url.pathname === '/api/gap/preview' && req.method === 'GET') {
+    const open = await store.openGap();
+    if (!open || !open.end_at) return send(res, 400, { error: '還沒按「回來」' });
+    const { sessions, ...report } = auditReport(await allEvents(), open);
+    return send(res, 200, report);
+  }
   if (url.pathname === '/api/gap/finish' && req.method === 'POST') {
     const open = await store.openGap();
     if (!open || !open.end_at) return send(res, 400, { error: '還沒按「回來」' });
-    const events = await allEvents();
-    // 系統說在場內，但回來後沒再拍到 → 空檔期間出場（時間介於最後看到／離開時間 和 回來時間之間）
-    // 盤點照片是用相機 App 先拍好再從相簿選的，拍攝時間可能早於按「回來」，所以用「這次盤點有沒有拍到」來判斷
-    const audited = new Set(events.filter((e) => e.gap_id === open.id).map((e) => e.plate));
-    const gone = pairSessions(events).filter((s) => s.status === 'inside' && s.last_seen < open.end_at && !audited.has(s.plate));
+    // 舊畫面沒有先看比對結果就送出，不讓它完成，避免把在場的車誤記出場
+    const { confirm } = await readJson(req, 10_000);
+    if (!confirm) return send(res, 400, { error: '系統已更新，請重新整理網頁後再按盤點完成' });
+    const report = auditReport(await allEvents(), open);
+    const gone = report.sessions;
     const exited = [];
     for (const s of gone) {
       const from = s.last_seen > open.start_at ? s.last_seen : open.start_at;
@@ -161,10 +169,9 @@ async function handleApi(req, res, url) {
       });
       exited.push(s.plate);
     }
-    // 盤點時拍到、但原本不在場內 → 空檔期間進場
-    const entered = events.filter((e) => e.gap_id === open.id && e.estimated_from).map((e) => e.plate);
+    const entered = report.entered;
     await store.updateGap(open.id, { audit_done: true });
-    return send(res, 200, { gap: { ...open, audit_done: true }, entered: [...new Set(entered)], exited });
+    return send(res, 200, { gap: { ...open, audit_done: true }, entered, exited });
   }
 
   // ---------- 月租名單 ----------

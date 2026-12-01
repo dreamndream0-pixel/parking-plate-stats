@@ -211,6 +211,7 @@ function stampTime(g, w, h, d) {
   g.fillText(text, x, y);
 }
 
+const auditJobs = new Map(); // 盤點照片的上傳狀態：wait／ok／none（沒讀到車牌）／fail
 async function handleFiles(fileList, fromCamera, direction, gapId = null) {
   const files = [...fileList];
   const jobLot = lot; // 選照片當下的場地
@@ -235,7 +236,9 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
     img.src = URL.createObjectURL(j.file);
     img.dataset.src = img.src; // 上傳前先能放大看原圖
     $('#queue').prepend(li);
-    return { ...j, li, lot: jobLot };
+    const job = { ...j, li, lot: jobLot };
+    if (job.gapId) auditJobs.set(job, 'wait');
+    return job;
   });
 
   // 同時最多 3 張
@@ -246,6 +249,7 @@ async function handleFiles(fileList, fromCamera, direction, gapId = null) {
 
 async function uploadOne(job) {
   const meta = $('.meta', job.li);
+  if (job.gapId) auditJobs.set(job, 'wait');
   try {
     const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null);
     const r = await api('/api/upload', {
@@ -257,6 +261,7 @@ async function uploadOne(job) {
     if (r.timeSource === 'file' || r.timeSource === 'upload') {
       head += `<div class="warnbox">⚠ 照片裡沒有拍攝時間，這是選取照片的時間，可能不準，請到「照片紀錄」修正</div>`;
     }
+    if (job.gapId) auditJobs.set(job, r.events.length ? 'ok' : 'none');
     if (!r.events.length) {
       meta.innerHTML = `${head}<div class="err">沒有辨識到車牌</div><div class="small">${esc(r.note)}</div>`;
       return;
@@ -283,6 +288,7 @@ async function uploadOne(job) {
       }).catch((err) => alert(err.message));
     }
   } catch (err) {
+    if (job.gapId && auditJobs.get(job) === 'wait') auditJobs.set(job, 'fail');
     meta.innerHTML = `<div class="err">上傳失敗：${esc(err.message)}</div>`;
     const retry = document.createElement('button');
     retry.className = 'btn sm';
@@ -639,14 +645,31 @@ function renderGap() {
     <button class="btn big in" id="gapFinish">✔ 盤點完成</button>
     <div class="small">盤點時拍到、原本不在場內的車 → 算離開期間進場；原本在場內、這次沒拍到的車 → 算離開期間出場。盤點時有新車進出，請照常用下面的進場／出場按鈕。</div>`;
   $('#auditPickBtn').onclick = () => $('#auditPick').click();
-  $('#gapFinish').onclick = () => {
-    if (confirm(`確定盤點完成？場內有拍到 ${auditCount} 台，沒拍到的在場車輛會被算成已出場。`)) gapAction('finish');
-  };
+  $('#gapFinish').onclick = finishAudit;
+}
+
+// 按「盤點完成」：照片都處理完、看過會被記成出場的車，才能完成
+async function finishAudit() {
+  const st = [...auditJobs].filter(([j]) => j.gapId === gap?.id).map(([, v]) => v);
+  const n = (v) => st.filter((x) => x === v).length;
+  if (n('wait')) return alert(`還有 ${n('wait')} 張盤點照片在辨識中，請等全部完成再按。`);
+  if (n('fail')) return alert(`有 ${n('fail')} 張盤點照片上傳失敗，請先按「重試」，不然那些車會被記成出場。`);
+  let p;
+  try { p = await api('/api/gap/preview'); } catch (err) { return alert(err.message); }
+  const msg = [];
+  if (!p.audited && p.gone.length) msg.push('⚠ 這次盤點一台都沒有拍到！');
+  msg.push(p.gone.length ? `以下 ${p.gone.length} 台會被記成「已出場」：\n${p.gone.slice(0, 30).join('、')}${p.gone.length > 30 ? '…' : ''}` : '沒有車會被記成出場。');
+  if (p.similar.length) msg.push(`⚠ 可能是 AI 讀錯車牌（同一台車），請先取消，修正車牌再完成：\n${p.similar.map(([a, b]) => `${a} ↔ 盤點讀成 ${b}`).join('\n')}`);
+  if (n('none')) msg.push(`⚠ 有 ${n('none')} 張照片沒讀到車牌，那些車如果還在場內，請先重拍。`);
+  msg.push(p.gone.length ? '車還在場內請按「取消」，補拍後再完成。' : '確定盤點完成？');
+  if (!confirm(msg.join('\n\n'))) return;
+  if (p.gone.length && !p.audited && !confirm(`再確認一次：場內 ${p.gone.length} 台車真的全部都離開了？`)) return;
+  await gapAction('finish');
 }
 
 async function gapAction(action) {
   try {
-    const r = await api(`/api/gap/${action}`, { method: 'POST' });
+    const r = await api(`/api/gap/${action}`, { method: 'POST', body: JSON.stringify({ confirm: true }) });
     if (action === 'return') auditCount = 0;
     if (action === 'finish') {
       gapResult = r;
