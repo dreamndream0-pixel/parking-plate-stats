@@ -1039,6 +1039,8 @@ $('#feeXlsx').addEventListener('click', async () => {
 
 const money = (n) => `$${Number(n).toLocaleString('zh-TW')}`;
 let feeLoading = 0;
+// 有照片的時間可以點開看
+const timeLink = (iso, photo) => (photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso))}</a>` : esc(fmtTime(iso)));
 async function loadFees() {
   updateDateLabels();
   if (!feePw) return;
@@ -1081,8 +1083,8 @@ async function loadFees() {
     : '<span class="small">沒有已出場的臨停車</span>';
   $('#fBody').innerHTML = r.rows.map((x) => `<tr>
     <td><span class="plate">${esc(x.plate)}</span></td>
-    <td>${fmtTime(x.entry_time)}</td>
-    <td>${x.exit_time ? fmtTime(x.exit_time) : '<span class="tag in">在場內</span>'}</td>
+    <td>${timeLink(x.entry_time, x.entry_photo)}</td>
+    <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : '<span class="tag in">在場內</span>'}</td>
     <td>${fmtDur(x.minutes)}</td>
     <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? money(x.fee) : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
