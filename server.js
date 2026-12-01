@@ -278,6 +278,25 @@ async function handleApi(req, res, url) {
     return send(res, 200, { events: await describe([e], store), takenAt: t, timeSource: 'typed', photo: '' });
   }
 
+  // 合計裡直接按出場：takenAt 沒給就是現在
+  if (url.pathname === '/api/exit' && req.method === 'POST') {
+    const { plate, entryTime, takenAt } = await readJson(req, 10_000);
+    const s = pairSessions(await allEvents()).find((x) => x.status === 'inside' && x.plate === plate && x.entry_time === entryTime);
+    if (!s) return send(res, 409, { error: `${plate} 已經出場或紀錄有變，請重新整理` });
+    const t = takenAt ? Date.parse(takenAt) : Date.now();
+    if (Number.isNaN(t)) return send(res, 400, { error: '時間不正確' });
+    if (t > Date.now() + 60e3) return send(res, 400, { error: '出場時間不能晚於現在' });
+    if (t < Date.parse(s.last_seen)) {
+      const seen = new Date(s.last_seen).toLocaleString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' });
+      return send(res, 400, { error: `出場時間不能早於最後一次拍到（${seen}）` });
+    }
+    const e = await store.insertEvent({
+      plate, direction: 'out', taken_at: new Date(t).toISOString(), time_source: 'typed', photo: '',
+      confidence: null, vehicle: '', ai_plate: '', gate: '',
+    });
+    return send(res, 200, { id: e.id, takenAt: e.taken_at });
+  }
+
   // 機車：只記進場台數（有機車的場地才有）
   const motosIn = async (from, to) => (lot.moto ? (await store.allMotos()).filter((x) => inRange(x.taken_at, from, to)) : []);
   const motoSum = (list) => list.reduce((a, x) => a + x.n, 0);

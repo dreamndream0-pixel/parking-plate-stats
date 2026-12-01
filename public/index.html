@@ -279,6 +279,7 @@
 
   <div class="card">
     <div class="label">每台車</div>
+    <div class="row" id="exitDone" hidden><span id="exitDoneText"></span> <button type="button" class="btn sm" id="exitUndo">復原</button></div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>車牌</th><th>進場</th><th>出場</th><th>停留</th><th>金額</th></tr></thead>
@@ -304,6 +305,18 @@
       <button class="btn" type="button" id="dlgCancel">取消</button>
       <button class="btn primary" type="submit" autofocus>完成</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="exitDlg" class="repeat-dlg">
+  <form id="exitForm">
+    <h3>記錄出場</h3>
+    <p class="plate" id="exitPlate"></p>
+    <label>出場時間 <input type="datetime-local" id="exitTime"></label>
+    <p class="hint">不改就是按下「確定出場」的時間。</p>
+    <p id="exitErr" class="err small"></p>
+    <button class="btn big out" id="exitOk">確定出場</button>
+    <button class="btn big" type="button" id="exitCancel">取消</button>
   </form>
 </dialog>
 

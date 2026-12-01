@@ -680,7 +680,7 @@ async function loadEvents() {
   const { events } = await api(`/api/events?${p}`);
   const list = $('#evList');
   list.innerHTML = events.map((e) => `<li class="item">
-      ${e.photo ? `<img src="${esc(photoUrl(e.photo))}" data-photo="${esc(e.photo)}" alt="" loading="lazy">` : '<div class="nophoto">盤點時<br>沒拍到</div>'}
+      ${e.photo ? `<img src="${esc(photoUrl(e.photo))}" data-photo="${esc(e.photo)}" alt="" loading="lazy">` : `<div class="nophoto">${e.time_source === 'gap' ? '盤點時<br>沒拍到' : '沒有照片'}</div>`}
       <div class="meta">
         <div class="inline small">
           <input type="datetime-local" step="1" value="${toLocalInput(e.taken_at)}" data-time="${e.id}" aria-label="拍攝時間">
@@ -1103,11 +1103,53 @@ async function loadFees() {
   $('#fBody').innerHTML = r.rows.map((x) => `<tr>
     <td><span class="plate">${esc(x.plate)}</span><div>${payLink(x.plate)}</div></td>
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
-    <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : '<span class="tag in">在場內</span>'}</td>
+    <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
     <td>${fmtDur(x.minutes)}</td>
     <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
+
+// 合計裡直接按出場
+let exitFor = null, exitLast = null;
+$('#fBody').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-exit]');
+  if (!b) return;
+  exitFor = { plate: b.dataset.exit, entryTime: b.dataset.entry, lot };
+  $('#exitPlate').textContent = exitFor.plate;
+  $('#exitErr').textContent = '';
+  const n = new Date();
+  $('#exitTime').value = exitFor.time = `${localDate(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  $('#exitOk').disabled = false;
+  $('#exitDlg').showModal();
+});
+$('#exitCancel').addEventListener('click', () => $('#exitDlg').close());
+$('#exitForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if ($('#exitOk').disabled) return;
+  const f = exitFor;
+  const v = $('#exitTime').value;
+  $('#exitOk').disabled = true;
+  $('#exitErr').textContent = '';
+  try {
+    const r = await api('/api/exit', { lot: f.lot, method: 'POST', body: JSON.stringify({ plate: f.plate, entryTime: f.entryTime, takenAt: v && v !== f.time ? new Date(v).toISOString() : undefined }) });
+    exitLast = { id: r.id, lot: f.lot };
+    $('#exitDoneText').textContent = `✅ ${f.plate} 已記出場 ${fmtTime(r.takenAt)}`;
+    $('#exitDone').hidden = false;
+    $('#exitDlg').close();
+    loadFees();
+  } catch (e) {
+    $('#exitErr').textContent = e.message;
+    if (e.status === 409) loadFees();
+  }
+  $('#exitOk').disabled = false;
+});
+$('#exitUndo').addEventListener('click', async () => {
+  if (!exitLast) return;
+  const x = exitLast;
+  exitLast = null;
+  try { await api(`/api/events/${x.id}`, { lot: x.lot, method: 'DELETE' }); $('#exitDone').hidden = true; loadFees(); }
+  catch (e) { exitLast = x; alert(e.message); }
+});
 
 // 一天可以賺多少 + 使用率 + 每天明細
 function renderUsage(r) {
@@ -1265,6 +1307,9 @@ function selectLot(id) {
   renderMonthly();
   ['#sessBody', '#evList', '#chart', '#fBody', '#dBody', '#fDist', '#uChart', '#anomaly', '#fNote', '#eNote'].forEach((s) => { $(s).innerHTML = ''; });
   $('#fEst').hidden = true;
+  $('#exitDone').hidden = true;
+  exitLast = null;
+  if ($('#exitDlg').open) $('#exitDlg').close();
   $$('.kpi .v, .earn .big, .split .money').forEach((el) => { el.textContent = '–'; });
   loadFeeSettings();
   $('#gapBar').className = 'card gapbar';
