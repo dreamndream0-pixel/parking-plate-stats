@@ -423,7 +423,7 @@ $$('.pickInput').forEach((inp) => inp.addEventListener('change', (e) => { handle
 const RESOLVED = {
   in: ['進場', 'in'],
   out: ['出場', 'out'],
-  recheck: ['重複・確認在場內', 'in'],
+  recheck: ['仍在場內', 'in'],
   repeat_out: ['重複出場', 'out'],
 };
 function eventRow(e) {
@@ -519,10 +519,7 @@ async function loadStats() {
   const from = p.get('from'), to = p.get('to');
   const inR = (iso) => iso && (!from || iso >= from) && (!to || iso < to);
 
-  // 重複拍的照片（在場內又拍進場、出場後又拍出場）不算進出場次數
-  const repeats = data.sessions.reduce((n, x) => n + x.checks.filter((c) => inR(c.time)).length + x.repeat_exits.filter((c) => inR(c.time)).length, 0);
   $('#anomaly').textContent = `共 ${s.uniquePlates} 台車`
-    + (repeats ? `；另有 ${repeats} 張重複拍的照片（不算進出場）` : '')
     + `；進場中月租 ${s.monthlyEntries} 台、臨停 ${s.tempEntries} 台；目前在場月租 ${s.monthlyInside}、臨停 ${s.tempInside}`
     + (s.estimatedEntries || s.estimatedExits ? `；員工離開期間推估：進場 ${s.estimatedEntries} 台、出場 ${s.estimatedExits} 台（時間不精確）` : '')
     + (warn.length ? `；${warn.join('、')}（可能漏拍或車牌認錯，請到「照片紀錄」檢查）` : '');
@@ -543,12 +540,9 @@ async function loadStats() {
       if (estFrom) return `<span class="tag est">推估</span> ${esc(fmtTime(estFrom))}<br>～${photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso).slice(6))}</a>` : esc(fmtTime(iso).slice(6))}`;
       return photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso))}</a>` : esc(fmtTime(iso));
     };
-    // 在場內重複拍到的次數，最後一次可點開看照片
-    const last = x.checks?.[x.checks.length - 1];
-    const checks = last ? `<div class="small">重複拍 ${x.checks.length} 次・最後 <a href="#" data-photo="${esc(last.photo)}">${esc(fmtTime(last.time).slice(6))}</a></div>` : '';
     return `<tr>
       <td><span class="plate">${esc(x.plate)}</span><div>${monthlyTag(x.monthly) || '<span class="small">臨停</span>'}</div></td>
-      <td>${link(x.entry_time, x.entry_photo, x.entry_estimated_from)}${checks}</td>
+      <td>${link(x.entry_time, x.entry_photo, x.entry_estimated_from)}</td>
       <td>${link(x.exit_time, x.exit_photo, x.exit_estimated_from)}</td>
       <td>${fmtDur(x.duration_min)}</td>
       <td><span class="tag ${cls}">${txt}</span></td>

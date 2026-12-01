@@ -90,7 +90,7 @@ async function describe(inserted, store) {
     let repeat = '';
     if (resolved === 'recheck') {
       const s = sessions.find((x) => x.checks.some((c) => c.id === e.id));
-      repeat = `重複：${e.plate} 在 ${hhmm(s.entry_time)} 已進場，確認還在場內`;
+      repeat = `${e.plate} 在 ${hhmm(s.entry_time)} 已進場，還在場內`;
     } else if (resolved === 'repeat_out') {
       const s = sessions.find((x) => x.repeat_exits.some((c) => c.id === e.id));
       repeat = `重複：${e.plate} 在 ${hhmm(s.exit_time)} 已出場`;
@@ -448,7 +448,6 @@ async function handleApi(req, res, url) {
       const note = [];
       if (s.entry_estimated_from) note.push(`員工離開期間進場：${fmt(s.entry_estimated_from)}～${fmt(s.entry_time)} 之間`);
       if (s.exit_estimated_from) note.push(`員工離開期間出場：${fmt(s.exit_estimated_from)}～${fmt(s.exit_time)} 之間`);
-      if (s.checks.length) note.push(`重複拍 ${s.checks.length} 次`);
       const mm = monthly(s.plate);
       lines.push([s.plate, mm ? '月租' : '臨停', mm ? `${mm.mask} ${mm.names.join('/')}` : '', fmt(s.entry_time), fmt(s.exit_time), s.duration_min ?? '', statusText[s.status], note.join('；')].map(csvCell).join(','));
     }
