@@ -1003,6 +1003,10 @@ function feeParams() {
   if (t) p.set('to', dayEndIso(t));
   p.set('rate', $('#feeRate').value || '15');
   p.set('free', $('#feeFree').value || '15');
+  if (holidayDefault() != null) {
+    p.set('hrate', $('#feeHoliday').value || String(holidayDefault()));
+    p.set('hdays', holidays().join(','));
+  }
   p.set('tzo', String(-new Date().getTimezoneOffset()));
   return p;
 }
@@ -1063,6 +1067,7 @@ async function loadFees() {
   $('#fMoto').textContent = motoFee ? `${money(motoIncome)}（每台 ${money(motoFee)}，已含在合計）` : '未填單價，沒有算進合計';
   $('#fAvgFee').textContent = r.exited.count ? money(r.exited.avgFee) : '–';
   $('#fAvgDur').textContent = r.exited.count ? `${(r.exited.avgMin / 60).toFixed(1)} 小時` : '–';
+  if (r.byDay) { $('#fWeekday').textContent = money(r.byDay.weekday); $('#fHoliday').textContent = money(r.byDay.holiday); }
   const est = r.estimated.count ? `（不含盤點 ${r.estimated.count} 台）` : '';
   // 盤點推估的車：出場（或進場）時間不確定，不算進上面的收費，另外列出可能的範圍
   $('#fEst').hidden = !r.estimated.count;
@@ -1086,7 +1091,7 @@ async function loadFees() {
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
     <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : '<span class="tag in">在場內</span>'}</td>
     <td>${fmtDur(x.minutes)}</td>
-    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? money(x.fee) : '免費'}</td>
+    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
 
@@ -1153,7 +1158,7 @@ function renderUsage(r) {
 
   // 每天明細
   $('#dBody').innerHTML = r.days.filter((d) => d.entries > 0 || d.moto).reverse().map((d) => `<tr>
-    <td>${d.date.slice(5).replace('-', '/')}${d.today ? ' <span class="tag in">今天</span>' : ''}</td>
+    <td>${d.date.slice(5).replace('-', '/')}${d.today ? ' <span class="tag in">今天</span>' : ''}${d.holiday ? ' <span class="tag warn">假日</span>' : ''}</td>
     <td>${d.tempEntries}</td>
     <td>${d.monthlyEntries}</td>
     ${r.moto == null ? '' : `<td>${d.moto}${motoFee && d.moto ? `<div class="small">${money(d.moto * motoFee)}</div>` : ''}</td>`}
@@ -1176,10 +1181,37 @@ $$('[data-frange]').forEach((b) => b.addEventListener('click', () => setFeeRange
 ['#feeFrom', '#feeTo'].forEach((s) => $(s).addEventListener('change', loadFees));
 // 費率、車位數、月租每個場地各存一份
 const feeKey = (k) => `${k}@${lot}`;
+// 假日費率：只有設了 holidayRate 的場地才有
+const holidayDefault = () => LOTS.find((l) => l.id === lot)?.holidayRate ?? null;
+const holidays = () => store.get(feeKey('holidays'), '').split(',').filter(Boolean);
+function renderHolidays() {
+  const on = holidayDefault() != null;
+  $$('.holiday-only').forEach((el) => { el.hidden = !on; });
+  $('#feeRateLabel').textContent = on ? '平日每半小時' : '每半小時';
+  $('#feePerHour').textContent = `（每小時：平日 ${money(($('#feeRate').value || 15) * 2)}、假日 ${money(($('#feeHoliday').value || holidayDefault()) * 2)}）`;
+  $('#holList').innerHTML = holidays().map((d) => `<button type="button" class="btn sm" data-hol="${esc(d)}" aria-label="刪除 ${esc(d)}">${esc(d.slice(5).replace('-', '/'))} ✕</button>`).join(' ');
+}
+$('#holBtn').addEventListener('click', () => {
+  const d = $('#holAdd').value;
+  $('#holAdd').value = '';
+  if (!/^20\d\d-\d\d-\d\d$/.test(d)) return;
+  store.set(feeKey('holidays'), [...new Set([...holidays(), d])].sort().join(','));
+  renderHolidays();
+  loadFees();
+});
+$('#holList').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-hol]');
+  if (!b) return;
+  store.set(feeKey('holidays'), holidays().filter((d) => d !== b.dataset.hol).join(','));
+  renderHolidays();
+  loadFees();
+});
 function loadFeeSettings() {
+  $('#feeHoliday').value = store.get(feeKey('feeHoliday'), String(holidayDefault() ?? ''));
   $('#feeRate').value = store.get(feeKey('feeRate'), '15');
   $('#feeFree').value = store.get(feeKey('feeFree'), '15');
   ['feeCap', 'mCap', 'mFee', 'motoFee'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
+  renderHolidays();
 }
 ['#feeCap', '#mCap', '#mFee', '#motoFee'].forEach((s) => $(s).addEventListener('input', () => {
   store.set(feeKey(s.slice(1)), $(s).value);
@@ -1187,9 +1219,11 @@ function loadFeeSettings() {
   feeTimer = setTimeout(loadFees, 400);
 }));
 let feeTimer;
-['#feeRate', '#feeFree'].forEach((s) => $(s).addEventListener('input', () => {
+['#feeRate', '#feeFree', '#feeHoliday'].forEach((s) => $(s).addEventListener('input', () => {
   store.set(feeKey('feeRate'), $('#feeRate').value);
   store.set(feeKey('feeFree'), $('#feeFree').value);
+  if (holidayDefault() != null) store.set(feeKey('feeHoliday'), $('#feeHoliday').value);
+  renderHolidays();
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));

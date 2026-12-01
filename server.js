@@ -13,7 +13,7 @@ import { auditReport } from './lib/audit.js';
 import { findSuspects } from './lib/similar.js';
 import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
-import { summarizeFees, dailyReport, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
+import { summarizeFees, dailyReport, holidayChecker, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(ROOT, 'data');
@@ -417,8 +417,11 @@ async function handleApi(req, res, url) {
     const sessions = pairSessions(await allEvents()).map((s) => ({ ...s, monthly: monthly(s.plate) }));
     const now = Date.now();
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
-    const result = summarizeFees(sessions, { from, to, now, rate, freeMin });
-    const days = dailyReport(sessions, { from, to, now, rate, freeMin, tzOffsetMin: num('tzo', 480) });
+    // 有假日費率的場地：星期六日＋指定的國定假日
+    const holidayRate = lot.holidayRate == null ? undefined : num('hrate', lot.holidayRate);
+    const isHoliday = holidayRate == null ? undefined : holidayChecker(num('tzo', 480), (url.searchParams.get('hdays') || '').split(',').filter(Boolean));
+    const result = summarizeFees(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday });
+    const days = dailyReport(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday, tzOffsetMin: num('tzo', 480) });
     const tz = num('tzo', 480);
     const motos = await motosIn(from, to);
     const ymd = (t) => new Date(Date.parse(t) + tz * 60e3).toISOString().slice(0, 10);

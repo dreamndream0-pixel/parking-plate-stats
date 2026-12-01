@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feeFor, feeRange, summarizeFees, dailyReport } from '../lib/fees.js';
+import { feeFor, feeRange, summarizeFees, dailyReport, holidayChecker } from '../lib/fees.js';
 
 test('平均不算盤點推估的車，但收入照算', () => {
   const sessions = [
@@ -84,4 +84,28 @@ test('合計：月租不收、在場算到現在', () => {
   assert.equal(r.total, 75);
   assert.equal(r.monthly, 1);
   assert.equal(r.missingEntry, 1);
+});
+
+test('假日費率：六日與國定假日，跨日分段算', () => {
+  const opts = { rate: 15, holidayRate: 20, isHoliday: holidayChecker(480, ['2026-12-25']) };
+  const at = (s) => Date.parse(s + '+08:00');
+  assert.equal(feeFor(60, opts, at('2026-12-02T10:00')), 30); // 週三
+  assert.equal(feeFor(60, opts, at('2026-12-05T10:00')), 40); // 週六
+  assert.equal(feeFor(60, opts, at('2026-12-06T22:00')), 40); // 週日
+  assert.equal(feeFor(60, opts, at('2026-12-25T10:00')), 40); // 指定國定假日（週五）
+  assert.equal(feeFor(15, opts, at('2026-12-05T10:00')), 0);
+  assert.equal(feeFor(120, opts, at('2026-12-04T23:00')), 70); // 週五 23 點停 2 小時：30＋40
+  assert.equal(feeFor(120, opts, at('2026-12-06T23:00')), 70); // 週日 → 週一
+  const iso = (s) => new Date(at(s)).toISOString();
+  const sessions = [
+    { plate: 'A', status: 'done', entry_time: iso('2026-12-04T23:00'), exit_time: iso('2026-12-05T01:00'), monthly: null },
+    { plate: 'B', status: 'inside', entry_time: iso('2026-12-05T10:00'), exit_time: null, monthly: null },
+  ];
+  const now = at('2026-12-05T11:00');
+  const r = summarizeFees(sessions, { now, ...opts });
+  assert.equal(r.total, 110);
+  assert.deepEqual(r.byDay, { holiday: 80, weekday: 30 });
+  const days = dailyReport(sessions, { now, ...opts });
+  assert.deepEqual(days.map((d) => [d.date, d.holiday, d.revenue, d.pending]), [['2026-12-04', false, 0, 0], ['2026-12-05', true, 70, 40]]);
+  assert.equal(summarizeFees(sessions, { now }).byDay, null);
 });
