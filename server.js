@@ -278,9 +278,10 @@ async function handleApi(req, res, url) {
     return send(res, 200, { events: await describe([e], store), takenAt: t, timeSource: 'typed', photo: '' });
   }
 
-  // 合計裡直接按出場：takenAt 沒給就是現在
+  // 統計或合計裡手動出場：takenAt 沒給就是現在
   if (url.pathname === '/api/exit' && req.method === 'POST') {
-    const { plate, entryTime, takenAt } = await readJson(req, 10_000);
+    const { plate, entryTime, takenAt, note = '' } = await readJson(req, 10_000);
+    if (typeof note !== 'string' || note.length > 500) return send(res, 400, { error: '備註最多 500 字' });
     const s = pairSessions(await allEvents()).find((x) => x.status === 'inside' && x.plate === plate && x.entry_time === entryTime);
     if (!s) return send(res, 409, { error: `${plate} 已經出場或紀錄有變，請重新整理` });
     const t = takenAt ? Date.parse(takenAt) : Date.now();
@@ -292,7 +293,7 @@ async function handleApi(req, res, url) {
     }
     const e = await store.insertEvent({
       plate, direction: 'out', taken_at: new Date(t).toISOString(), time_source: 'typed', photo: '',
-      confidence: null, vehicle: '', ai_plate: '', gate: '',
+      confidence: null, vehicle: note.trim() ? `手動出場備註：${note.trim()}` : '', ai_plate: '', gate: '',
     });
     return send(res, 200, { id: e.id, takenAt: e.taken_at });
   }

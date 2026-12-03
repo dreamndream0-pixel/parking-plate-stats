@@ -660,7 +660,7 @@ async function loadStats() {
       <td>${link(x.entry_time, x.entry_photo, x.entry_estimated_from)}</td>
       <td>${link(x.exit_time, x.exit_photo, x.exit_estimated_from)}</td>
       <td>${fmtDur(x.duration_min)}</td>
-      <td><span class="tag ${cls}">${txt}</span></td>
+      <td><span class="tag ${cls}">${txt}</span>${x.status === 'inside' ? `<div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">手動出場</button></div>` : ''}</td>
     </tr>`;
   };
   const none = (t) => `<tr><td colspan="5" class="small">${t}</td></tr>`;
@@ -1130,19 +1130,27 @@ async function loadFees() {
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
 
-// 合計裡直接按出場
+// 統計與合計共用手動出場；綁定當下場地與進場紀錄，避免重複補登。
 let exitFor = null, exitLast = null;
-$('#fBody').addEventListener('click', (ev) => {
+function openExit(ev) {
   const b = ev.target.closest('[data-exit]');
   if (!b) return;
   exitFor = { plate: b.dataset.exit, entryTime: b.dataset.entry, lot };
   $('#exitPlate').textContent = exitFor.plate;
+  $('#exitLot').textContent = lotName(lot);
+  $('#exitNote').value = '';
   $('#exitErr').textContent = '';
   const n = new Date();
   $('#exitTime').value = exitFor.time = `${localDate(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`;
   $('#exitOk').disabled = false;
   $('#exitDlg').showModal();
-});
+}
+$('#fBody').addEventListener('click', openExit);
+$('#sessIn').addEventListener('click', openExit);
+function refreshExitViews() {
+  loadStats();
+  if (!$('#tab-fees').hidden) loadFees();
+}
 $('#exitCancel').addEventListener('click', () => $('#exitDlg').close());
 $('#exitForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -1152,15 +1160,15 @@ $('#exitForm').addEventListener('submit', async (ev) => {
   $('#exitOk').disabled = true;
   $('#exitErr').textContent = '';
   try {
-    const r = await api('/api/exit', { lot: f.lot, method: 'POST', body: JSON.stringify({ plate: f.plate, entryTime: f.entryTime, takenAt: v && v !== f.time ? new Date(v).toISOString() : undefined }) });
+    const r = await api('/api/exit', { lot: f.lot, method: 'POST', body: JSON.stringify({ plate: f.plate, entryTime: f.entryTime, takenAt: v && v !== f.time ? new Date(v).toISOString() : undefined, note: $('#exitNote').value.trim() }) });
     exitLast = { id: r.id, lot: f.lot };
     $('#exitDoneText').textContent = `✅ ${f.plate} 已記出場 ${fmtTime(r.takenAt)}`;
     $('#exitDone').hidden = false;
     $('#exitDlg').close();
-    loadFees();
+    refreshExitViews();
   } catch (e) {
     $('#exitErr').textContent = e.message;
-    if (e.status === 409) loadFees();
+    if (e.status === 409) refreshExitViews();
   }
   $('#exitOk').disabled = false;
 });
@@ -1168,7 +1176,7 @@ $('#exitUndo').addEventListener('click', async () => {
   if (!exitLast) return;
   const x = exitLast;
   exitLast = null;
-  try { await api(`/api/events/${x.id}`, { lot: x.lot, method: 'DELETE' }); $('#exitDone').hidden = true; loadFees(); }
+  try { await api(`/api/events/${x.id}`, { lot: x.lot, method: 'DELETE' }); $('#exitDone').hidden = true; refreshExitViews(); }
   catch (e) { exitLast = x; alert(e.message); }
 });
 

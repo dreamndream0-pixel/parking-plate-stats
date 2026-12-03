@@ -119,7 +119,7 @@
 
   <div class="card">
     <div class="label">🅿️ 還在場內（<span id="sInCount">0</span> 台）</div>
-    <p class="hint">停最久的排前面。</p>
+    <p class="hint">停最久的排前面。漏拍出場時，按車牌旁的「手動出場」補登。</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>車牌</th><th>進場</th><th>出場</th><th>停留</th><th>狀態</th></tr></thead>
@@ -301,7 +301,6 @@
 
   <div class="card">
     <div class="label">每台車</div>
-    <div class="row" id="exitDone" hidden><span id="exitDoneText"></span> <button type="button" class="btn sm" id="exitUndo">復原</button></div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>車牌</th><th>進場</th><th>出場</th><th>停留</th><th>金額</th></tr></thead>
@@ -311,6 +310,8 @@
   </div>
   <button class="btn link" id="feeLock">🔒 鎖上合計</button>
 </section>
+
+<div class="card row" id="exitDone" role="status" hidden><span id="exitDoneText"></span> <button type="button" class="btn sm" id="exitUndo">復原</button></div>
 
 <dialog id="lotDlg" class="repeat-dlg">
   <div class="repeat-title" style="color:var(--text)">請選擇場地</div>
@@ -334,8 +335,10 @@
   <form id="exitForm">
     <h3>記錄出場</h3>
     <p class="plate" id="exitPlate"></p>
+    <p class="small" id="exitLot"></p>
     <label>出場時間 <input type="datetime-local" id="exitTime"></label>
     <p class="hint">不改就是按下「確定出場」的時間。</p>
+    <label>備註（選填）<input type="text" id="exitNote" maxlength="500" placeholder="例如：繳費頁顯示多張照片，依規則註記出場"></label>
     <p id="exitErr" class="err small"></p>
     <button class="btn big out" id="exitOk">確定出場</button>
     <button class="btn big" type="button" id="exitCancel">取消</button>
