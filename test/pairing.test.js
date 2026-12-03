@@ -62,3 +62,21 @@ test('車牌正規化', () => {
   assert.equal(normalizePlate('1234AB'), '1234-AB');
   assert.equal(normalizePlate('RAA·5678'), 'RAA-5678');
 });
+
+test('盤點拍到的過夜車接回原本那筆，進場時間不重新起算', () => {
+  const s = pairSessions([
+    { id: 1, plate: 'RGC-2313', direction: 'in', taken_at: '2026-11-30T09:14:00.000Z', photo: 'a' },
+    { id: 2, plate: 'RGC-2313', direction: 'in', taken_at: '2026-12-01T01:00:00.000Z', photo: 'b', gap_id: 5, estimated_from: null },
+    { id: 3, plate: 'RGC-2313', direction: 'in', taken_at: '2026-12-02T01:00:00.000Z', photo: 'c', gap_id: 6, estimated_from: null },
+  ]);
+  assert.equal(s.length, 1);
+  assert.equal(s[0].status, 'inside');
+  assert.equal(s[0].entry_time, '2026-11-30T09:14:00.000Z');
+  assert.equal(s[0].checks.length, 2);
+  // 盤點才出現的車（推估進場）照舊：太久沒看到就另開一筆
+  const t = pairSessions([
+    { id: 1, plate: 'ABC-1234', direction: 'in', taken_at: '2026-11-30T09:14:00.000Z', photo: 'a' },
+    { id: 2, plate: 'ABC-1234', direction: 'in', taken_at: '2026-12-02T01:00:00.000Z', photo: 'b', gap_id: 6, estimated_from: '2026-12-01T13:00:00.000Z' },
+  ]);
+  assert.deepEqual(t.map((x) => x.status).sort(), ['inside', 'missing_exit']);
+});
