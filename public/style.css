@@ -243,5 +243,6 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .paylink { display: inline-block; padding: 6px 0; font-size: 13px; white-space: nowrap; }
 .exitbtn { margin-top: 4px; min-height: 40px; min-width: 60px; }
 #exitDone[hidden] { display: none; }
-.mseen { margin-top: 4px; line-height: 1.8; }
-.mseen .plate { font-size: 14px; }
+.mseen { margin-bottom: 6px; line-height: 1.8; }
+.mseen .plate { font-size: 17px; font-weight: 700; }
+.mtable input.mask.full { font-size: 17px; font-weight: 700; }

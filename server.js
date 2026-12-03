@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createStore } from './lib/store.js';
 import { pairSessions, resolveDirections, normalizePlate } from './lib/pairing.js';
 import { recognizePlates, mockRecognize } from './lib/recognize.js';
-import { buildMatcher, normalizeMask, readMonthlyList, seenByMask } from './lib/monthly.js';
+import { buildMatcher, normalizeMonthlyKey, readMonthlyList, seenByMask } from './lib/monthly.js';
 import { auditReport } from './lib/audit.js';
 import { findSuspects } from './lib/similar.js';
 import { LOTS, findLot } from './lib/lots.js';
@@ -184,7 +184,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/monthly' && req.method === 'PUT') {
     const { rows = [] } = await readJson(req, 500_000);
     const clean = rows
-      .map((r) => ({ mask: normalizeMask(r.mask), name: String(r.name || '').trim().slice(0, 30) }))
+      .map((r) => ({ mask: normalizeMonthlyKey(r.mask), name: String(r.name || '').trim().slice(0, 30) }))
       .filter((r) => r.mask);
     await store.replaceMonthly(clean);
     return send(res, 200, { rows: await store.listMonthly() });

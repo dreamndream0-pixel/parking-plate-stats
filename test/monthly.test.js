@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeMask, maskOf, buildMatcher, seenByMask } from '../lib/monthly.js';
+import { normalizeMask, normalizeMonthlyKey, maskOf, buildMatcher, seenByMask } from '../lib/monthly.js';
 
 test('名單車號整理', () => {
   assert.equal(normalizeMask('AQ***26'), 'AQ***26');
@@ -13,6 +13,14 @@ test('完整車牌轉遮蔽格式', () => {
   assert.equal(maskOf('AQB-1226'), 'AQ***26');
   assert.equal(maskOf('4936-M7'), '49***7');
   assert.equal(maskOf('BKY-1232'), 'BK***32');
+});
+
+test('完整車牌精確比對，不把同遮蔽碼的其他車誤標月租', () => {
+  assert.equal(normalizeMonthlyKey('b7-6350'), 'B7-6350');
+  assert.equal(normalizeMonthlyKey('AQ***26'), 'AQ***26');
+  const match = buildMatcher([{ mask: 'B7-6350', name: '' }]);
+  assert.deepEqual(match('B7-6350'), { mask: 'B7***0', names: [] });
+  assert.equal(match('B7-9990'), null);
 });
 
 test('比對月租名單', () => {
