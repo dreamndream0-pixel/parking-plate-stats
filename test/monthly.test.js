@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeMask, maskOf, buildMatcher } from '../lib/monthly.js';
+import { normalizeMask, maskOf, buildMatcher, seenByMask } from '../lib/monthly.js';
 
 test('名單車號整理', () => {
   assert.equal(normalizeMask('AQ***26'), 'AQ***26');
@@ -20,4 +20,15 @@ test('比對月租名單', () => {
   assert.deepEqual(match('AQB-1226'), { mask: 'AQ***26', names: ['林O華'] });
   assert.deepEqual(match('BMX-5532'), { mask: 'BM***32', names: ['陳O霖'] });
   assert.equal(match('BKY-1232'), null);
+});
+
+test('名單車號對應到實際拍到的完整車牌，最近拍到的排前面', () => {
+  const seen = seenByMask([
+    { plate: 'AQB-1226', taken_at: '2026-12-01T01:00:00.000Z' },
+    { plate: 'AQB-1226', taken_at: '2026-12-02T01:00:00.000Z' },
+    { plate: 'AQX-9926', taken_at: '2026-12-03T01:00:00.000Z' },
+    { plate: '4936-M7', taken_at: '2026-12-01T01:00:00.000Z' },
+    { plate: '', taken_at: '2026-12-01T01:00:00.000Z' },
+  ]);
+  assert.deepEqual(seen, { 'AQ***26': ['AQX-9926', 'AQB-1226'], '49***7': ['4936-M7'] });
 });

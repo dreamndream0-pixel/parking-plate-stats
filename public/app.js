@@ -724,6 +724,12 @@ function monthlyTag(m) {
 
 let mRows = []; // 編輯中的名單 { mask, name }
 let mDirty = false;
+let mSeen = {}; // 名單車號 → 實際拍到的完整車牌
+const seenHtml = (mask) => {
+  const p = mSeen[mask] || [];
+  if (!p.length) return '<span class="small">還沒拍到</span>';
+  return p.map((x) => `<span class="plate">${esc(x)}</span>`).join(' ') + (p.length > 1 ? ' <span class="small">（多台相符）</span>' : '');
+};
 const maskOk = (s) => /^[A-Z0-9]{2}\*{3}[A-Z0-9]{1,3}$/.test(s);
 
 function renderMonthly() {
@@ -731,7 +737,7 @@ function renderMonthly() {
   $('#mDirty').hidden = !mDirty;
   $('#mBody').innerHTML = mRows.map((r, i) => `<tr data-i="${i}">
       <td>${i + 1}</td>
-      <td><input class="mask ${maskOk(r.mask) ? '' : 'bad'}" value="${esc(r.mask)}" placeholder="AQ***26" autocapitalize="characters"></td>
+      <td><input class="mask ${maskOk(r.mask) ? '' : 'bad'}" value="${esc(r.mask)}" placeholder="AQ***26" autocapitalize="characters"><div class="mseen">${seenHtml(r.mask)}</div></td>
       <td><input class="name" value="${esc(r.name)}" placeholder="姓名"></td>
       <td><button class="btn sm" data-mdel="${i}" aria-label="刪除">✕</button></td>
     </tr>`).join('') || '<tr><td colspan="4" class="small">還沒有名單，請拍公告上的名單讀取</td></tr>';
@@ -740,6 +746,7 @@ function renderMonthly() {
     $('input.mask', tr).addEventListener('input', (e) => {
       r.mask = e.target.value.toUpperCase().replace(/[＊×]/g, '*').replace(/[^A-Z0-9*]/g, '');
       e.target.classList.toggle('bad', !maskOk(r.mask));
+      $('.mseen', tr).innerHTML = seenHtml(r.mask);
       setDirty();
     });
     $('input.name', tr).addEventListener('input', (e) => { r.name = e.target.value; setDirty(); });
@@ -751,7 +758,9 @@ function setDirty() { mDirty = true; $('#mDirty').hidden = false; }
 async function loadMonthly() {
   if (mDirty) return renderMonthly(); // 有沒儲存的修改就不要覆蓋
   try {
-    mRows = (await api('/api/monthly')).rows.map((r) => ({ mask: r.mask, name: r.name }));
+    const d = await api('/api/monthly');
+    mSeen = d.seen || {};
+    mRows = d.rows.map((r) => ({ mask: r.mask, name: r.name }));
   } catch (err) {
     $('#mStatus').textContent = err.message;
   }
