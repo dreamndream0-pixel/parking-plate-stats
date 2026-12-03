@@ -648,7 +648,7 @@ async function loadStats() {
     `<div class="h" data-h="${h}" title="${h}:00 進 ${n}／出 ${hout[h]}"><div class="b in" style="height:${(n / max) * 100}%"></div><div class="b out" style="height:${(hout[h] / max) * 100}%"></div></div>`
   ).join('');
 
-  $('#sessBody').innerHTML = data.sessions.map((x) => {
+  const row = (x) => {
     const [txt, cls] = STATUS[x.status];
     const link = (iso, photo, estFrom) => {
       if (!iso) return '—';
@@ -662,7 +662,18 @@ async function loadStats() {
       <td>${fmtDur(x.duration_min)}</td>
       <td><span class="tag ${cls}">${txt}</span></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="5" class="small">這段期間沒有資料</td></tr>';
+  };
+  const none = (t) => `<tr><td colspan="5" class="small">${t}</td></tr>`;
+  const inside = data.sessions.filter((x) => x.status === 'inside').sort((a, b) => a.entry_time.localeCompare(b.entry_time));
+  const done = data.sessions.filter((x) => x.status === 'done');
+  const bad = data.sessions.filter((x) => x.status !== 'inside' && x.status !== 'done');
+  $('#sInCount').textContent = inside.length;
+  $('#sDoneCount').textContent = done.length;
+  $('#sBadCount').textContent = bad.length;
+  $('#sBadCard').hidden = !bad.length;
+  $('#sessIn').innerHTML = inside.map(row).join('') || none('這段期間進場的車都已出場');
+  $('#sessDone').innerHTML = done.map(row).join('') || none('這段期間沒有出場紀錄');
+  $('#sessBad').innerHTML = bad.map(row).join('');
 }
 
 // ---------- 照片紀錄 ----------
@@ -1315,7 +1326,7 @@ function selectLot(id) {
   mRows = []; mDirty = false;
   $('#mStatus').textContent = '';
   renderMonthly();
-  ['#sessBody', '#evList', '#chart', '#fBody', '#dBody', '#fDist', '#uChart', '#anomaly', '#fNote', '#eNote'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#sessIn', '#sessDone', '#sessBad', '#evList', '#chart', '#fBody', '#dBody', '#fDist', '#uChart', '#anomaly', '#fNote', '#eNote'].forEach((s) => { $(s).innerHTML = ''; });
   $('#fEst').hidden = true;
   $('#exitDone').hidden = true;
   exitLast = null;
