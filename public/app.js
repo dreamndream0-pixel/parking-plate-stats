@@ -1267,11 +1267,37 @@ function setFeeRange(kind) {
 }
 $$('[data-frange]').forEach((b) => b.addEventListener('click', () => setFeeRange(b.dataset.frange)));
 ['#feeFrom', '#feeTo'].forEach((s) => $(s).addEventListener('change', loadFees));
-// 費率、車位數、月租每個場地各存一份
+// 費率、上限、假日、車位數、月租費：每個場地一份，存在伺服器、所有裝置共用。
+// 伺服器還沒有設定時，先用這台裝置以前存的值；有人改任何一格就整份存上伺服器。
 const feeKey = (k) => `${k}@${lot}`;
+let shared = null; // 伺服器上這個場地的設定
+const sget = (k, d) => (shared && shared[k] != null ? shared[k] : store.get(feeKey(k), d));
+let saveTimer;
+function sset(k, v) {
+  store.set(feeKey(k), v);
+  shared = { ...collectSettings(), [k]: v };
+  const forLot = lot, body = shared;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    if (forLot !== lot) return;
+    try {
+      await api('/api/settings', { method: 'PUT', headers: { 'X-Fee-Password': feePw, 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: body }) });
+      $('#fSaved').textContent = '✓ 設定已存，所有裝置共用';
+    } catch (e) {
+      $('#fSaved').textContent = '⚠️ 設定沒存到伺服器：' + e.message;
+    }
+  }, 600);
+}
+const SET_IDS = ['feeRate', 'feeFree', 'feeHoliday', 'capWeekday', 'capHoliday', 'feeCap', 'mCap', 'mFee', 'motoFee'];
+function collectSettings() {
+  const o = { holidays: holidays().join(',') };
+  for (const k of SET_IDS) o[k] = $('#' + k).value;
+  if (holidayDefault() == null) delete o.feeHoliday;
+  return o;
+}
 // 假日費率：只有設了 holidayRate 的場地才有
 const holidayDefault = () => LOTS.find((l) => l.id === lot)?.holidayRate ?? null;
-const holidays = () => store.get(feeKey('holidays'), '').split(',').filter(Boolean);
+const holidays = () => String(sget('holidays', '')).split(',').filter(Boolean);
 function renderHolidays() {
   const on = holidayDefault() != null;
   $$('.holiday-only').forEach((el) => { el.hidden = !on; });
@@ -1283,34 +1309,46 @@ $('#holBtn').addEventListener('click', () => {
   const d = $('#holAdd').value;
   $('#holAdd').value = '';
   if (!/^20\d\d-\d\d-\d\d$/.test(d)) return;
-  store.set(feeKey('holidays'), [...new Set([...holidays(), d])].sort().join(','));
+  sset('holidays', [...new Set([...holidays(), d])].sort().join(','));
   renderHolidays();
   loadFees();
 });
 $('#holList').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-hol]');
   if (!b) return;
-  store.set(feeKey('holidays'), holidays().filter((d) => d !== b.dataset.hol).join(','));
+  sset('holidays', holidays().filter((d) => d !== b.dataset.hol).join(','));
   renderHolidays();
   loadFees();
 });
-function loadFeeSettings() {
-  $('#feeHoliday').value = store.get(feeKey('feeHoliday'), String(holidayDefault() ?? ''));
-  $('#feeRate').value = store.get(feeKey('feeRate'), '15');
-  $('#feeFree').value = store.get(feeKey('feeFree'), '15');
-  ['feeCap', 'mCap', 'mFee', 'motoFee', 'capWeekday', 'capHoliday'].forEach((k) => { $('#' + k).value = store.get(feeKey(k), ''); });
+function fillFeeSettings() {
+  $('#feeHoliday').value = sget('feeHoliday', String(holidayDefault() ?? ''));
+  $('#feeRate').value = sget('feeRate', '15');
+  $('#feeFree').value = sget('feeFree', '15');
+  ['feeCap', 'mCap', 'mFee', 'motoFee', 'capWeekday', 'capHoliday'].forEach((k) => { $('#' + k).value = sget(k, ''); });
   renderHolidays();
 }
+async function loadFeeSettings() {
+  shared = null;
+  $('#fSaved').textContent = '';
+  fillFeeSettings();
+  const forLot = lot;
+  try {
+    const d = await api('/api/settings');
+    if (forLot !== lot) return;
+    shared = d.settings;
+    $('#fSaved').textContent = shared ? '設定是所有裝置共用的' : '這個場地還沒有共用設定：改任何一格就會存成共用';
+  } catch { return; }
+  fillFeeSettings();
+  if (!$('#tab-fees').hidden) loadFees();
+}
 ['#feeCap', '#mCap', '#mFee', '#motoFee', '#capWeekday', '#capHoliday'].forEach((s) => $(s).addEventListener('input', () => {
-  store.set(feeKey(s.slice(1)), $(s).value);
+  sset(s.slice(1), $(s).value);
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));
 let feeTimer;
 ['#feeRate', '#feeFree', '#feeHoliday'].forEach((s) => $(s).addEventListener('input', () => {
-  store.set(feeKey('feeRate'), $('#feeRate').value);
-  store.set(feeKey('feeFree'), $('#feeFree').value);
-  if (holidayDefault() != null) store.set(feeKey('feeHoliday'), $('#feeHoliday').value);
+  sset(s.slice(1), $(s).value);
   renderHolidays();
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);

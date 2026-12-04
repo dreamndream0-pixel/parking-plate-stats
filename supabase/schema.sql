@@ -105,3 +105,14 @@ alter table public.motos enable row level security;
 create policy motos_app on public.motos for all to anon using (public.app_ok()) with check (public.app_ok());
 revoke all on public.motos from anon, authenticated;
 grant select, insert, delete on public.motos to anon;
+
+-- 費率、上限、假日、車位數（每個場地一份，所有裝置共用）
+create table public.settings (
+  lot text primary key,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.settings enable row level security;
+create policy settings_app on public.settings for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.settings from anon, authenticated;
+grant select, insert, update on public.settings to anon;

@@ -23,6 +23,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const PASSWORD = process.env.APP_PASSWORD || '';
 // 「合計」（收費金額）另外一道密碼
 const FEE_PASSWORD = process.env.FEE_PASSWORD || '12345';
+const SETTING_KEYS = ['feeRate', 'feeFree', 'feeHoliday', 'capWeekday', 'capHoliday', 'holidays', 'feeCap', 'mCap', 'mFee', 'motoFee'];
 
 if (!MOCK && !process.env.ANTHROPIC_API_KEY) {
   console.warn('⚠ 沒有設定 ANTHROPIC_API_KEY，上傳照片時 AI 辨識會失敗。請建立 .env（參考 .env.example），或用 npm run mock 測試。');
@@ -423,6 +424,26 @@ async function handleApi(req, res, url) {
       moto: lot.moto ? motoSum(await motosIn(from, to)) : null,
       sessions: list,
     });
+  }
+
+  // 費率、上限、假日、車位數：每個場地一份，所有裝置共用；改設定要合計密碼
+  if (url.pathname === '/api/settings' && req.method === 'GET') {
+    return send(res, 200, { settings: await store.getSettings() });
+  }
+  if (url.pathname === '/api/settings' && req.method === 'PUT') {
+    const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
+    const want = Buffer.from(FEE_PASSWORD);
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+    const { settings = {} } = await readJson(req, 20_000);
+    const clean = {};
+    for (const k of SETTING_KEYS) {
+      const v = settings[k];
+      if (v == null) continue;
+      if (k === 'holidays') clean[k] = String(v).split(',').filter((d) => /^20\d\d-\d\d-\d\d$/.test(d)).join(',');
+      else if (v === '' || (Number.isFinite(Number(v)) && Number(v) >= 0)) clean[k] = String(v);
+    }
+    await store.saveSettings(clean);
+    return send(res, 200, { settings: clean });
   }
 
   // 合計（臨停收費），要另外的合計密碼
