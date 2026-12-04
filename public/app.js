@@ -652,7 +652,10 @@ async function loadStats() {
     const [txt, cls] = STATUS[x.status];
     const link = (iso, photo, estFrom) => {
       if (!iso) return '—';
-      if (estFrom) return `<span class="tag est">推估</span> ${esc(fmtTime(estFrom))}<br>～${photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso).slice(6))}</a>` : esc(fmtTime(iso).slice(6))}`;
+      if (estFrom) {
+        const lk = (txt) => (photo ? `<a href="#" data-photo="${esc(photo)}">${esc(txt)}</a>` : esc(txt));
+        return `<span class="tag est">推估</span> ${lk(fmtTime(estFrom))}<br>～${lk(fmtTime(iso).slice(6))}`;
+      }
       return photo ? `<a href="#" data-photo="${esc(photo)}">${esc(fmtTime(iso))}</a>` : esc(fmtTime(iso));
     };
     return `<tr>
