@@ -110,6 +110,8 @@ const fmtTime = (iso) => {
   const d = new Date(iso);
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
+// 推估的車顯示可能的範圍，例如「14 分 ～ 12 時 14 分」
+const fmtDurRange = (lo, hi) => `<span class="tag est">推估</span> ${fmtDur(lo)} ～ ${fmtDur(hi)}`;
 const fmtDur = (min) => {
   if (min == null) return '—';
   if (min < 60) return `${min} 分`;
@@ -548,7 +550,7 @@ function eventRow(e) {
   const dir = e.direction === 'out' || (e.direction === 'auto' && (resolved === 'out' || resolved === 'repeat_out')) ? 'out' : 'in';
   const conf = e.confidence != null && e.confidence < 0.8 ? ' <span class="tag warn">請確認</span>' : '';
   const est = e.estimated_from
-    ? `<div class="small"><span class="tag est">員工離開期間</span> 實際${cls === 'out' ? '出場' : '進場'}時間在 ${esc(fmtTime(e.estimated_from))}～${esc(fmtTime(e.taken_at))} 之間</div>`
+    ? `<div class="small"><span class="tag est">員工離開期間</span> 實際${cls === 'out' ? '出場' : '進場'}時間在 ${esc(fmtTime(e.estimated_from))}～${esc(fmtTime(e.taken_at))} 之間。知道實際時間就直接改上面的時間，或 <button type="button" class="btn sm" data-exact>這就是實際時間</button></div>`
     : '';
   return `<div class="ev" data-id="${e.id}">
     <div class="inline">
@@ -578,6 +580,7 @@ function bindEventRows(root, onChange, rowLot = lot) {
     const input = $('.plate-input', row);
     input.addEventListener('change', () => save({ plate: input.value }));
     $('select', row).addEventListener('change', (e) => save({ direction: e.target.value }));
+    $('[data-exact]', row)?.addEventListener('click', () => save({ exact: true }));
   });
 }
 
@@ -662,7 +665,7 @@ async function loadStats() {
       <td><span class="plate">${esc(x.plate)}</span><div>${monthlyTag(x.monthly) || `<span class="small">臨停</span> ${payLink(x.plate)}`}</div></td>
       <td>${link(x.entry_time, x.entry_photo, x.entry_estimated_from)}</td>
       <td>${link(x.exit_time, x.exit_photo, x.exit_estimated_from)}</td>
-      <td>${fmtDur(x.duration_min)}</td>
+      <td>${x.duration_range ? fmtDurRange(x.duration_range.min, x.duration_range.max) : fmtDur(x.duration_min)}</td>
       <td><span class="tag ${cls}">${txt}</span>${x.status === 'inside' ? `<div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">手動出場</button></div>` : ''}</td>
     </tr>`;
   };
@@ -1128,7 +1131,7 @@ async function loadFees() {
     <td><span class="plate">${esc(x.plate)}</span><div>${payLink(x.plate)}</div></td>
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
     <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
-    <td>${fmtDur(x.minutes)}</td>
+    <td>${x.estimated ? fmtDurRange(x.minMin, x.maxMin) : fmtDur(x.minutes)}</td>
     <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }

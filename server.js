@@ -358,6 +358,8 @@ async function handleApi(req, res, url) {
     const fields = { plate, direction };
     if (body.plate != null) fields.confidence = 1; // 人確認過的車牌
     if (taken_at !== e.taken_at) Object.assign(fields, { taken_at, time_source: 'manual' });
+    // 推估的時間被人手動改過（或按「這就是實際時間」）→ 變成確定的時間，照實際停的時間算錢
+    if (e.estimated_from && (taken_at !== e.taken_at || body.exact === true)) fields.estimated_from = null;
     await store.updateEvent(id, fields);
     return send(res, 200, { ok: true });
   }

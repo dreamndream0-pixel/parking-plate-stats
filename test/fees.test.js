@@ -128,3 +128,10 @@ test('每日最高上限：平日、假日分開，半夜 12 點重新算', () =
   assert.equal(r.rows[0].capped, true);
   assert.equal(dailyReport(s, { now: at('2026-12-02T20:00'), ...opts })[0].revenue, 200);
 });
+
+test('推估車的停車時間範圍：最短（拍到進場到出場）～最長（員工離開時就進場）', async () => {
+  const { durationRange } = await import('../lib/fees.js');
+  const s = { entry_time: '2026-12-04T00:54:28Z', exit_time: '2026-12-04T01:08:50Z', entry_estimated_from: '2026-12-03T13:00:04Z' };
+  assert.deepEqual(durationRange(s), { min: 14, max: 729 });
+  assert.equal(durationRange({ entry_time: s.entry_time, exit_time: s.exit_time }), null);
+});
