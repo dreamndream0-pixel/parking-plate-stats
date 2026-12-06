@@ -1,41 +1,64 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feeFor, feeRange, summarizeFees, dailyReport, holidayChecker } from '../lib/fees.js';
+import { feeFor, billOf, summarizeFees, dailyReport, holidayChecker } from '../lib/fees.js';
 
-test('平均不算盤點推估的車，但收入照算', () => {
-  const sessions = [
-    { plate: 'A', status: 'done', entry_time: '2026-11-18T01:00:00Z', exit_time: '2026-11-18T02:00:00Z', monthly: null },
-    { plate: 'G', status: 'done', entry_time: '2026-11-18T01:00:00Z', exit_time: '2026-11-18T06:00:00Z', exit_estimated_from: '2026-11-18T03:00:00Z', monthly: null },
-  ];
-  const r = summarizeFees(sessions, { now: Date.parse('2026-11-18T08:00:00Z') });
-  // G 實際出場在 11:00～14:00 之間：最少停 2 小時 $60，最多 5 小時 $150
-  assert.deepEqual(r.exited, { count: 1, amount: 30, free: 0, avgFee: 30, avgMin: 60 });
-  assert.deepEqual(r.estimated, { count: 1, min: 60, max: 150 });
-  assert.equal(r.total, 30);
-  const [d] = dailyReport(sessions, { from: '2026-11-17T16:00:00Z', to: '2026-11-18T16:00:00Z', now: Date.parse('2026-11-18T08:00:00Z') });
-  assert.equal(d.revenue, 30);
-  assert.deepEqual([d.estCars, d.estMin, d.estMax], [1, 60, 150]);
-});
+const tw = (x) => new Date(Date.parse(x + '+08:00')).toISOString();
+const twMs = (x) => Date.parse(x + '+08:00');
+const OPT = { rate: 30, freeMin: 15, holidayRate: 40, isHoliday: holidayChecker(480), capWeekday: 200, capHoliday: 350 };
 
-test('盤點時才拍到的車：進場時間是推估的', () => {
-  // 員工 19:00 離開，隔天 08:30 盤點拍到（進場記 08:30），09:00 出場 → 最少 30 分 $15，最多 14 小時 $420
-  const s = { entry_time: '2026-11-19T00:30:00Z', entry_estimated_from: '2026-11-18T11:00:00Z', exit_time: '2026-11-19T01:00:00Z' };
-  assert.deepEqual(feeRange(s), { min: 15, max: 420 });
-  assert.equal(feeRange({ entry_time: s.entry_time, exit_time: s.exit_time }), null);
-});
-
-test('員工只離開一下的盤點車照常算（取中間時間）', () => {
-  // 09:00 進場，員工 10:00～10:20 離開期間出場 → 當作 10:10 出場，停 70 分 $45
-  const sessions = [
-    { plate: 'S', status: 'done', entry_time: '2026-11-18T01:00:00Z', exit_time: '2026-11-18T02:20:00Z', exit_estimated_from: '2026-11-18T02:00:00Z', monthly: null },
-  ];
-  assert.equal(feeRange(sessions[0]), null);
-  const r = summarizeFees(sessions, { now: Date.parse('2026-11-18T08:00:00Z') });
-  assert.deepEqual(r.exited, { count: 1, amount: 45, free: 0, avgFee: 45, avgMin: 70 });
+test('白天員工短暫離開：直接用拍照時間，不再推估', () => {
+  // 12/2 09:00 進場，員工 10:00～10:20 離開期間出場，盤點記 10:20 → 停 80 分，3 段 × 30
+  const s = [{ plate: 'S', status: 'done', entry_time: tw('2026-12-02T09:00'), exit_time: tw('2026-12-02T10:20'), exit_estimated_from: tw('2026-12-02T10:00'), monthly: null }];
+  const r = summarizeFees(s, { now: twMs('2026-12-02T12:00'), ...OPT });
+  assert.deepEqual(r.exited, { count: 1, amount: 90, free: 0, avgFee: 90, avgMin: 80 });
   assert.equal(r.estimated.count, 0);
-  const [d] = dailyReport(sessions, { from: '2026-11-17T16:00:00Z', to: '2026-11-18T16:00:00Z', now: Date.parse('2026-11-18T08:00:00Z') });
-  assert.equal(d.revenue, 45);
-  assert.equal(d.estCars, 0);
+});
+
+test('晚上出場（早上盤點時已不在）→ 出場記當晚 22:00', () => {
+  // 12/2 19:00 進場；員工 21:00 下班，12/3 08:50 盤點時不在 → 出場 12/2 22:00，3 小時 = 6 段 × 30 = 180
+  const s = [{ plate: 'N', status: 'done', entry_time: tw('2026-12-02T19:00'), exit_time: tw('2026-12-03T08:50'), exit_estimated_from: tw('2026-12-02T21:00'), monthly: null }];
+  const r = summarizeFees(s, { now: twMs('2026-12-03T12:00'), ...OPT });
+  assert.equal(r.rows[0].exit_time, tw('2026-12-02T22:00'));
+  assert.equal(r.rows[0].fee, 180);
+  assert.equal(r.rows[0].rule, 'night');
+  // 員工半夜才按離開（00:30）也一樣算前一晚 22:00
+  const s2 = [{ ...s[0], exit_estimated_from: tw('2026-12-03T00:30') }];
+  assert.equal(billOf(s2[0], OPT).end, twMs('2026-12-02T22:00'));
+  const d = dailyReport(s, { now: twMs('2026-12-03T12:00'), ...OPT });
+  assert.deepEqual(d.map((x) => [x.date, x.revenue]), [['2026-12-02', 180], ['2026-12-03', 0]]);
+});
+
+test('過夜、早上盤點還在：進場那天算到 24:00，之後每天收上限', () => {
+  // 週五 12/4 20:00 進場，週六早上盤點還在，週日 12/6 10:00 出場
+  // 12/4：20:00～24:00 = 8 段 × 30 = 240 → 平日上限 200；12/5 假日上限 350；12/6 假日上限 350
+  const s = { plate: 'O', status: 'done', entry_time: tw('2026-12-04T20:00'), exit_time: tw('2026-12-06T10:00'), monthly: null };
+  const b = billOf(s, OPT);
+  assert.deepEqual(b.perDay, { '2026-12-04': 200, '2026-12-05': 350, '2026-12-06': 350 });
+  assert.equal(b.fee, 900);
+  assert.equal(b.overnight, true);
+  const d = dailyReport([s], { now: twMs('2026-12-06T12:00'), ...OPT });
+  assert.deepEqual(d.map((x) => x.revenue), [200, 350, 350]);
+  const r = summarizeFees([s], { now: twMs('2026-12-06T12:00'), ...OPT });
+  assert.deepEqual(r.byDay, { holiday: 700, weekday: 200 });
+});
+
+test('下班時還在、之後沒再拍到 → 記當晚 22:00 出場；還沒到 22:00 就照算到現在', () => {
+  const s = { plate: 'C', status: 'inside', entry_time: tw('2026-12-06T18:00'), last_seen: tw('2026-12-06T18:00'), exit_time: null, monthly: null };
+  const before = summarizeFees([s], { now: twMs('2026-12-06T20:00'), ...OPT });
+  assert.deepEqual(before.inside, { count: 1, amount: 160 }); // 2 小時假日 4 × 40
+  const after = summarizeFees([s], { now: twMs('2026-12-07T08:00'), ...OPT });
+  assert.equal(after.inside.count, 0);
+  assert.equal(after.exited.count, 1);
+  assert.equal(after.rows[0].exit_time, tw('2026-12-06T22:00'));
+  assert.equal(after.rows[0].fee, 320); // 4 小時 × 80 → 假日上限 350 以內
+  assert.equal(after.rows[0].rule, 'closing');
+});
+
+test('盤點才出現的車：拍照當下就是進場時間', () => {
+  const s = { plate: 'E', status: 'done', entry_time: tw('2026-12-03T08:50'), entry_estimated_from: tw('2026-12-02T21:00'), exit_time: tw('2026-12-03T10:00'), monthly: null };
+  const b = billOf(s, OPT);
+  assert.equal(b.start, twMs('2026-12-03T08:50'));
+  assert.equal(b.fee, 90); // 70 分 → 3 段
 });
 
 test('每天收入與使用率', () => {
@@ -106,7 +129,7 @@ test('假日費率：六日與國定假日，跨日分段算', () => {
   assert.equal(r.total, 110);
   assert.deepEqual(r.byDay, { holiday: 80, weekday: 30 });
   const days = dailyReport(sessions, { now, ...opts });
-  assert.deepEqual(days.map((d) => [d.date, d.holiday, d.revenue, d.pending]), [['2026-12-04', false, 0, 0], ['2026-12-05', true, 70, 40]]);
+  assert.deepEqual(days.map((d) => [d.date, d.holiday, d.revenue, d.pending]), [['2026-12-04', false, 30, 0], ['2026-12-05', true, 40, 40]]);
   assert.equal(summarizeFees(sessions, { now }).byDay, null);
 });
 

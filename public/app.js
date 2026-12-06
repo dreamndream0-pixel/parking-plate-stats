@@ -1130,9 +1130,9 @@ async function loadFees() {
   $('#fBody').innerHTML = r.rows.map((x) => `<tr>
     <td><span class="plate">${esc(x.plate)}</span><div>${payLink(x.plate)}</div></td>
     <td>${timeLink(x.entry_time, x.entry_photo)}</td>
-    <td>${x.exit_time ? timeLink(x.exit_time, x.exit_photo) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
+    <td>${x.exit_time ? (x.rule ? `${esc(fmtTime(x.exit_time))}<div class="small">${x.rule === 'night' ? '晚上出場，記 22:00' : '下班時還在，記 22:00'}</div>` : timeLink(x.exit_time, x.exit_photo)) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
     <td>${x.estimated ? fmtDurRange(x.minMin, x.maxMin) : fmtDur(x.minutes)}</td>
-    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
+    <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.overnight ? '<div class="small">過夜，隔天起收上限</div>' : x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
 
