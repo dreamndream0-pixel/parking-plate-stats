@@ -13,7 +13,7 @@ import { auditReport } from './lib/audit.js';
 import { findSuspects } from './lib/similar.js';
 import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
-import { fetchParkboss, parkbossFlow } from './lib/parkboss.js';
+import { parkbossFlow } from './lib/parkboss.js';
 import { summarizeFees, dailyReport, holidayChecker, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -101,28 +101,6 @@ async function describe(inserted, store) {
   });
 }
 
-// parkboss 剩餘車位：API 只回最近 2 天，網站醒著時每 30 分鐘抓一次存起來（同一筆不會重複存）
-const parkbossSynced = new Map();
-async function syncParkboss(maxAgeMs = 30 * 60e3) {
-  for (const l of LOTS.filter((x) => x.parkboss)) {
-    if (Date.now() - (parkbossSynced.get(l.id) || 0) < maxAgeMs) continue;
-    parkbossSynced.set(l.id, Date.now());
-    try {
-      const rows = await fetchParkboss(l.parkboss.id);
-      const st = rootStore.forLot(l.id);
-      const last = await st.lastParkboss();
-      const fresh = last ? rows.filter((r) => r.t > last) : rows;
-      if (fresh.length) await st.addParkboss(fresh);
-      console.log(`[parkboss] ${l.id} 新增 ${fresh.length} 筆`);
-    } catch (err) {
-      parkbossSynced.set(l.id, Date.now() - maxAgeMs + 5 * 60e3); // 失敗 5 分鐘後再試
-      console.error(`[parkboss] ${l.id} 抓取失敗：`, err.message);
-    }
-  }
-}
-syncParkboss();
-setInterval(() => syncParkboss(), 10 * 60e3).unref();
-
 const uploadsNow = new Map(); // 正在處理的照片，避免斷線重傳時同一張同時處理兩次
 
 // ---------- API ----------
@@ -131,7 +109,6 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/health') {
     try {
       await rootStore.ping();
-      syncParkboss().catch(() => {});
       return send(res, 200, { ok: true });
     } catch (err) {
       console.error('health check 失敗：', err);
@@ -479,7 +456,6 @@ async function handleApi(req, res, url) {
     const want = Buffer.from(FEE_PASSWORD);
     if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
     if (!lot.parkboss) return send(res, 200, { enabled: false });
-    await syncParkboss(3 * 60e3);
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
     const tzo = Number(url.searchParams.get('tzo'));
     // 往前多拿 30 分鐘，第一筆才有上一筆可以比

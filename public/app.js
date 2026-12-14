@@ -1164,7 +1164,7 @@ async function loadParkboss() {
   $('#pbCount').textContent = n(r.count);
   $('#pbRows').innerHTML = '';
   if ($('#pbRowBox').open) renderPbRows();
-  $('#pbNote').innerHTML = `資料來源 <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">parkboss</a>，約每 3 分鐘一筆，網站每 30 分鐘自動存一次${r.last ? `（最新一筆 ${esc(fmtTime(r.last))}）` : ''}。車流量是用剩餘車位的變化換算：剩餘少 1 格＝進場 1 台，多 1 格＝出場 1 台；同一個 3 分鐘內有進有出會互相抵掉，所以實際車流量會比這個多一些。`;
+  $('#pbNote').innerHTML = `資料來源 <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">parkboss</a>，約每 3 分鐘一筆，由辦公室電腦每 30 分鐘存一次（parkboss 不讓網站主機抓）${r.last ? `（最新一筆 ${esc(fmtTime(r.last))}）` : ''}。車流量是用剩餘車位的變化換算：剩餘少 1 格＝進場 1 台，多 1 格＝出場 1 台；同一個 3 分鐘內有進有出會互相抵掉，所以實際車流量會比這個多一些。`;
 }
 function renderPbRows() {
   if (!pbData || $('#pbRows').children.length) return;
