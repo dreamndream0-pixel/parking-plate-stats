@@ -129,3 +129,6 @@ alter table public.parkboss enable row level security;
 create policy parkboss_app on public.parkboss for all to anon using (public.app_ok()) with check (public.app_ok());
 revoke all on public.parkboss from anon, authenticated;
 grant select, insert on public.parkboss to anon;
+
+-- 即時數字（parkboss 頁面每 3 分鐘抓）src=live；歷史紀錄出來後網站改用 src=history
+alter table public.parkboss add column src text not null default 'history';

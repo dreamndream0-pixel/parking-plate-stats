@@ -32,3 +32,17 @@ test('讀 parkboss API 格式', async () => {
   assert.equal(rows.length, 2);
   assert.deepEqual(rows[0], { t: new Date(1796918958e3).toISOString(), car: 43, ev: 1 });
 });
+
+test('讀 parkboss 頁面的即時數字', async () => {
+  const { parseParkbossPage, mergeParkboss } = await import('../lib/parkboss.js');
+  const html = '<tbody> <tr> <td> 汽車 </td> <td><strong class="w3-text-teal">9</strong></td> <td>22</td> <td>2026-12-14 23:12:25</td> </tr> <tr> <td> 電動汽車 </td> <td><strong class="w3-text-teal">-</strong></td>';
+  assert.deepEqual(parseParkbossPage(html), { t: '2026-12-14T15:12:25.000Z', car: 9, total: 22, ev: null });
+  assert.equal(parseParkbossPage('<p>沒有</p>'), null);
+  const rows = [{ t: 'a', car: 1, src: 'history' }, { t: 'b', car: 2, src: 'live' }, { t: 'c', car: 3, src: 'history' }, { t: 'd', car: 4, src: 'live' }];
+  assert.deepEqual(mergeParkboss(rows).map((r) => r.t), ['a', 'c', 'd']);
+});
+
+test('中間缺資料超過 20 分鐘不算進出', () => {
+  const r = parkbossFlow([{ t: at('08:00'), car: 50 }, { t: at('10:00'), car: 20 }, { t: at('10:03'), car: 19 }], { total: 100 });
+  assert.equal(r.in, 1);
+});

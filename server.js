@@ -13,7 +13,7 @@ import { auditReport } from './lib/audit.js';
 import { findSuspects } from './lib/similar.js';
 import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
-import { parkbossFlow } from './lib/parkboss.js';
+import { parkbossFlow, mergeParkboss } from './lib/parkboss.js';
 import { summarizeFees, dailyReport, holidayChecker, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -460,11 +460,11 @@ async function handleApi(req, res, url) {
     const tzo = Number(url.searchParams.get('tzo'));
     // 往前多拿 30 分鐘，第一筆才有上一筆可以比
     const before = from ? new Date(Date.parse(from) - 30 * 60e3).toISOString() : null;
-    const all = await store.listParkboss(before, to);
+    const all = mergeParkboss(await store.listParkboss(before, to));
     const rows = from ? all.filter((r) => r.t >= from) : all;
     const prev = from ? all.filter((r) => r.t < from).at(-1) || null : null;
     const flow = parkbossFlow(rows, { total: lot.parkboss.total, tzOffsetMin: Number.isFinite(tzo) && url.searchParams.get('tzo') ? tzo : 480, prev });
-    return send(res, 200, { enabled: true, id: lot.parkboss.id, url: `https://parkboss.tw/parking-space/${lot.parkboss.id}`, last: await store.lastParkboss(), ...flow });
+    return send(res, 200, { enabled: true, id: lot.parkboss.id, url: `https://parkboss.tw/parking-space/${lot.parkboss.id}`, last: await store.lastParkboss(), live: rows.some((r) => r.src === 'live'), ...flow });
   }
 
   if (url.pathname === '/api/fees' && req.method === 'GET') {
