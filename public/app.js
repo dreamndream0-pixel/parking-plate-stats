@@ -1099,6 +1099,7 @@ async function loadFees() {
     return;
   }
   if (my !== feeLoading) return;
+  loadParkboss();
   $('#fExited').textContent = money(r.exited.amount);
   $('#fInside').textContent = money(r.inside.amount);
   const motoFee = Number($('#motoFee').value) || 0;
@@ -1135,6 +1136,41 @@ async function loadFees() {
     <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.overnight ? '<div class="small">過夜，隔天起收上限</div>' : x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';
 }
+
+// ---------- parkboss 剩餘車位紀錄（有設定的場地才有） ----------
+let pbData = null, pbLoading = 0;
+async function loadParkboss() {
+  const has = !!LOTS.find((l) => l.id === lot)?.parkboss;
+  $$('.parkboss-only').forEach((el) => { el.hidden = !has; });
+  if (!has || !feePw) return;
+  const my = ++pbLoading;
+  let r;
+  try {
+    r = await api(`/api/parkboss?${feeParams()}`, { headers: { 'X-Fee-Password': feePw } });
+  } catch (e) {
+    $('#pbNote').textContent = `parkboss 紀錄讀取失敗：${e.message}`;
+    return;
+  }
+  if (my !== pbLoading || !r.enabled) return;
+  pbData = r;
+  const n = (x) => Number(x).toLocaleString('zh-TW');
+  $('#pbIn').textContent = r.count ? `${n(r.in)} 台` : '–';
+  $('#pbOut').textContent = r.count ? `${n(r.out)} 台` : '–';
+  const lastRow = r.rows.at(-1);
+  $('#pbNow').textContent = lastRow ? `${lastRow.car} 格` : '–';
+  $('#pbNowSub').textContent = lastRow ? `共 ${r.total} 格，在場 ${lastRow.inside} 台（${fmtTime(lastRow.t)}）` : '';
+  $('#pbDays').innerHTML = r.days.map((d) => `<tr><td>${esc(d.date.slice(5))}</td><td>${n(d.in)}</td><td>${n(d.out)}</td><td>${d.maxInside ?? '–'}</td><td>${d.minInside ?? '–'}</td><td class="small">${d.n}</td></tr>`).join('') || '<tr><td colspan="6" class="small">這段期間還沒有紀錄</td></tr>';
+  $('#pbHours').innerHTML = r.hours.map((x) => `<tr><td>${esc(x.date.slice(5))} ${String(x.hour).padStart(2, '0')} 點</td><td>${x.in}</td><td>${x.out}</td><td>${x.minCar}～${x.maxCar}</td><td>${x.minInside ?? '–'}～${x.maxInside ?? '–'}</td></tr>`).join('');
+  $('#pbCount').textContent = n(r.count);
+  $('#pbRows').innerHTML = '';
+  if ($('#pbRowBox').open) renderPbRows();
+  $('#pbNote').innerHTML = `資料來源 <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">parkboss</a>，約每 3 分鐘一筆，網站每 30 分鐘自動存一次${r.last ? `（最新一筆 ${esc(fmtTime(r.last))}）` : ''}。車流量是用剩餘車位的變化換算：剩餘少 1 格＝進場 1 台，多 1 格＝出場 1 台；同一個 3 分鐘內有進有出會互相抵掉，所以實際車流量會比這個多一些。`;
+}
+function renderPbRows() {
+  if (!pbData || $('#pbRows').children.length) return;
+  $('#pbRows').innerHTML = [...pbData.rows].reverse().map((x) => `<tr><td>${esc(fmtTime(x.t))}</td><td>${x.car}</td><td>${x.inside ?? '–'}</td><td>${x.in || ''}</td><td>${x.out || ''}</td></tr>`).join('');
+}
+$('#pbRowBox').addEventListener('toggle', () => { if ($('#pbRowBox').open) renderPbRows(); });
 
 // 統計與合計共用手動出場；綁定當下場地與進場紀錄，避免重複補登。
 let exitFor = null, exitLast = null;

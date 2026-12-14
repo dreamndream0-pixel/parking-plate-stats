@@ -116,3 +116,16 @@ alter table public.settings enable row level security;
 create policy settings_app on public.settings for all to anon using (public.app_ok()) with check (public.app_ok());
 revoke all on public.settings from anon, authenticated;
 grant select, insert, update on public.settings to anon;
+
+-- parkboss.tw 剩餘車位紀錄（約每 3 分鐘一筆，伺服器定時抓；API 只回最近 2 天）
+create table public.parkboss (
+  lot text not null,
+  t timestamptz not null,
+  car int not null,
+  ev int,
+  primary key (lot, t)
+);
+alter table public.parkboss enable row level security;
+create policy parkboss_app on public.parkboss for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.parkboss from anon, authenticated;
+grant select, insert on public.parkboss to anon;

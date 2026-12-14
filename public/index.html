@@ -271,6 +271,40 @@
     <div class="legend" id="uLegend"></div>
   </div>
 
+  <div class="card parkboss-only" hidden>
+    <div class="label">🚗 parkboss 車位紀錄（每 3 分鐘）</div>
+    <div class="kpis three flat">
+      <div class="kpi"><div class="k">進場（車流量）</div><div class="v" id="pbIn">–</div></div>
+      <div class="kpi"><div class="k">出場</div><div class="v" id="pbOut">–</div></div>
+      <div class="kpi"><div class="k">最新剩餘</div><div class="v" id="pbNow">–</div><div class="small" id="pbNowSub"></div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:10px">
+      <table>
+        <thead><tr><th>日期</th><th>進場</th><th>出場</th><th>在場最多</th><th>在場最少</th><th>筆數</th></tr></thead>
+        <tbody id="pbDays"></tbody>
+      </table>
+    </div>
+    <details id="pbHourBox" style="margin-top:10px">
+      <summary>每小時</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>時間</th><th>進場</th><th>出場</th><th>剩餘車位</th><th>在場</th></tr></thead>
+          <tbody id="pbHours"></tbody>
+        </table>
+      </div>
+    </details>
+    <details id="pbRowBox" style="margin-top:10px">
+      <summary>每 3 分鐘紀錄（<span id="pbCount">0</span> 筆）</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>時間</th><th>剩餘車位</th><th>在場</th><th>進</th><th>出</th></tr></thead>
+          <tbody id="pbRows"></tbody>
+        </table>
+      </div>
+    </details>
+    <p class="hint" id="pbNote"></p>
+  </div>
+
   <div class="card">
     <div class="label">每天明細</div>
     <div class="table-wrap">
