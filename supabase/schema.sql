@@ -86,7 +86,7 @@ create table public.monthly (
 alter table public.monthly enable row level security;
 create policy monthly_app on public.monthly for all to anon using (public.app_ok()) with check (public.app_ok());
 
--- 場地（liyuan 立元、yuanti 仁堤；舊的 ground、basement 台體資料已在 2026-12-14 刪除）
+-- 場地（liyuan 立元、yuanti 仁堤、lixin 立新社區；舊的 ground、basement 台體資料已在 2026-12-14 刪除）
 alter table public.events add column lot text not null default 'legacy';
 alter table public.gaps add column lot text not null default 'legacy';
 alter table public.monthly add column lot text not null default 'legacy';
