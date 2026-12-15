@@ -42,16 +42,14 @@ test('過夜、早上盤點還在：進場那天算到 24:00，之後每天收�
   assert.deepEqual(r.byDay, { holiday: 700, weekday: 200 });
 });
 
-test('下班時還在、之後沒再拍到 → 記當晚 22:00 出場；還沒到 22:00 就照算到現在', () => {
+test('下班時還在、還沒盤點 → 不先記出場，照算到現在', () => {
   const s = { plate: 'C', status: 'inside', entry_time: tw('2026-12-06T18:00'), last_seen: tw('2026-12-06T18:00'), exit_time: null, monthly: null };
   const before = summarizeFees([s], { now: twMs('2026-12-06T20:00'), ...OPT });
   assert.deepEqual(before.inside, { count: 1, amount: 160 }); // 2 小時假日 4 × 40
-  const after = summarizeFees([s], { now: twMs('2026-12-07T08:00'), ...OPT });
-  assert.equal(after.inside.count, 0);
-  assert.equal(after.exited.count, 1);
-  assert.equal(after.rows[0].exit_time, tw('2026-12-06T22:00'));
-  assert.equal(after.rows[0].fee, 320); // 4 小時 × 80 → 假日上限 350 以內
-  assert.equal(after.rows[0].rule, 'closing');
+  const leaves = [{ start_at: tw('2026-12-06T20:30'), end_at: null, audit_done: false }];
+  const later = summarizeFees([s], { now: twMs('2026-12-06T23:00'), ...OPT, leaves });
+  assert.equal(later.inside.count, 1);
+  assert.equal(later.exited.count, 0);
 });
 
 test('盤點才出現的車：拍照當下就是進場時間', () => {
@@ -178,27 +176,4 @@ test('員工 20:30 下班：晚上出場記 21:30，不是 22:00', () => {
   // 出場不會晚於盤點拍到不在的時間
   const short = { ...s, exit_time: tw('2026-12-02T21:10'), exit_estimated_from: tw('2026-12-02T20:45') };
   assert.equal(billOf(short, { ...OPT, leaves: [{ start_at: tw('2026-12-02T20:45'), end_at: tw('2026-12-02T21:10'), audit_done: true }] }).end, twMs('2026-12-02T21:10'));
-});
-
-test('下班時還在、員工 20:30 離開還沒盤點 → 21:30 起記出場', () => {
-  const s = { plate: 'K', status: 'inside', entry_time: tw('2026-12-02T18:00'), last_seen: tw('2026-12-02T18:00'), exit_time: null, monthly: null };
-  const leaves = [{ start_at: tw('2026-12-02T20:30'), end_at: null, audit_done: false }];
-  const at2100 = billOf(s, { ...OPT, leaves }, twMs('2026-12-02T21:00'));
-  assert.equal(at2100.closed, false); // 還沒到 21:30，照算到現在
-  const b = billOf(s, { ...OPT, leaves }, twMs('2026-12-02T21:40'));
-  assert.equal(b.closed, true);
-  assert.equal(b.end, twMs('2026-12-02T21:30'));
-  assert.equal(b.rule, 'closing');
-  assert.equal(b.leave, twMs('2026-12-02T20:30'));
-});
-
-test('白天短暫離開不算下班；離開到 22:00 還沒回來就算下班', () => {
-  const s = { plate: 'D', status: 'inside', entry_time: tw('2026-12-02T09:00'), last_seen: tw('2026-12-02T09:00'), exit_time: null, monthly: null };
-  const lunch = [{ start_at: tw('2026-12-02T12:00'), end_at: null, audit_done: false }];
-  assert.equal(billOf(s, { ...OPT, leaves: lunch }, twMs('2026-12-02T14:00')).closed, false);
-  const b = billOf(s, { ...OPT, leaves: [{ start_at: tw('2026-12-02T17:00'), end_at: null, audit_done: false }] }, twMs('2026-12-02T22:05'));
-  assert.equal(b.end, twMs('2026-12-02T18:00'));
-  // 已經盤點完的空檔不再用（車還在場內＝盤點時有拍到）
-  const done = [{ start_at: tw('2026-12-02T20:30'), end_at: tw('2026-12-02T20:50'), audit_done: true }];
-  assert.equal(billOf(s, { ...OPT, leaves: done }, twMs('2026-12-03T08:00')).end, twMs('2026-12-02T22:00'));
 });
