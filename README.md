@@ -39,6 +39,14 @@ npm start                   # http://localhost:3000
 - Supabase 免費專案一週沒人使用會被暫停，要到 Supabase 後台按 Restore 恢復（資料不會不見）。
 - Render 上要設的環境變數：`ANTHROPIC_API_KEY`、`APP_PASSWORD`、`SUPABASE_URL`、`SUPABASE_KEY`、`SUPABASE_APP_SECRET`。
 
+## 自動加月租名單（altob）
+
+`scripts/monthly-sync.mjs` 每 15 分鐘查一次立元新進的車在 CAR IN（altob）線上繳費要繳多少：還在場內、進場超過 15 分鐘、還不在月租名單的車，應繳金額是 0 的就加進月租名單。
+
+- 跟 parkboss 一樣在這台電腦用 Windows 排程跑（Render 免費方案會休眠，不能自己定時跑）：工作排程器新增工作，觸發程序「每 15 分鐘重複」，動作執行 `wscript.exe`，引數填 `scripts\monthly-sync.vbs` 的完整路徑。
+- 紀錄在 `data\monthly-sync.log`，查過的車記在 `data\monthly-sync-checked.json`（同一台車同一次進場只查一次，查不到最多再試 3 次）。
+- 要加別的場地：在 `lib/lots.js` 那個場地加上 `altob: { siteId: '…' }`。
+
 ## 設定（.env）
 
 | 變數 | 說明 |
