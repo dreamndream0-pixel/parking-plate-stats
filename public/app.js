@@ -186,9 +186,9 @@ async function shrink(file, stampDate, max = 1280, saveMax = 0) {
   return { dataUrl: c.toDataURL('image/jpeg', 0.7), canvas: big || c };
 }
 
-// 存檔用的圖（AI 辨識用的 1280 圖不存）：長邊 1600 讓放大看車牌清楚；先降品質，還太大才再縮尺寸，壓到約 200 KB 以內
+// 存檔用的圖（AI 辨識用的 1280 圖不存）：長邊 1600 讓放大看車牌清楚；先降品質，還太大才再縮尺寸，壓到約 150 KB 以內（專案 6 天，免費資料庫 500 MB 要裝得下）
 const SAVE_MAX = 1600;
-const SAVE_BYTES = 200 * 1024;
+const SAVE_BYTES = 150 * 1024;
 function saveCopy(src) {
   let url = '';
   for (const max of [SAVE_MAX, 1280, 960]) {
@@ -199,7 +199,7 @@ function saveCopy(src) {
     const g = c.getContext('2d');
     g.imageSmoothingQuality = 'high';
     g.drawImage(src, 0, 0, c.width, c.height);
-    for (const q of [0.8, 0.7, 0.6]) {
+    for (const q of [0.8, 0.7, 0.6, 0.5]) {
       url = c.toDataURL('image/jpeg', q);
       if (url.length * 0.75 <= SAVE_BYTES) return url;
     }
