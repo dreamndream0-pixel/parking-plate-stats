@@ -482,8 +482,9 @@ async function handleApi(req, res, url) {
     const holidayRate = lot.holidayRate == null ? undefined : num('hrate', lot.holidayRate);
     const isHoliday = holidayChecker(num('tzo', 480), (url.searchParams.get('hdays') || '').split(',').filter(Boolean));
     const caps = { capWeekday: num('capw', 0), capHoliday: num('caph', 0) };
-    const result = summarizeFees(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday, ...caps, tzOffsetMin: num('tzo', 480) });
-    const days = dailyReport(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday, ...caps, tzOffsetMin: num('tzo', 480) });
+    const leaves = await store.allGaps(); // 員工離開的時間：下班後的車記離開 + 1 小時出場
+    const result = summarizeFees(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday, ...caps, leaves, tzOffsetMin: num('tzo', 480) });
+    const days = dailyReport(sessions, { from, to, now, rate, freeMin, holidayRate, isHoliday, ...caps, leaves, tzOffsetMin: num('tzo', 480) });
     const tz = num('tzo', 480);
     const motos = await motosIn(from, to);
     const ymd = (t) => new Date(Date.parse(t) + tz * 60e3).toISOString().slice(0, 10);
