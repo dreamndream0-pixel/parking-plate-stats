@@ -165,25 +165,33 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMen
 
 // ---------- 上傳 ----------
 // 縮圖到長邊 1280px、JPEG 品質 0.7 再上傳：實測 1280 辨識結果與原圖相同，1024 以下遠景車牌開始讀錯；stampDate 有值時把時間印在右下角
-async function shrink(file, stampDate, max = 1280) {
+// saveMax 有值時，另外從原圖畫一張存檔用的大圖（canvas），不從 1280 的圖再放大
+async function shrink(file, stampDate, max = 1280, saveMax = 0) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file)).catch(() => null);
   if (!bmp) return { dataUrl: await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); }) };
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
-  const g = c.getContext('2d');
-  g.drawImage(bmp, 0, 0, c.width, c.height);
+  const draw = (m) => {
+    const scale = Math.min(1, m / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    if (stampDate) stampTime(g, c.width, c.height, stampDate);
+    return c;
+  };
+  const c = draw(max);
+  const big = saveMax ? draw(saveMax) : null;
   bmp.close?.();
-  if (stampDate) stampTime(g, c.width, c.height, stampDate);
-  return { dataUrl: c.toDataURL('image/jpeg', 0.7), canvas: c };
+  return { dataUrl: c.toDataURL('image/jpeg', 0.7), canvas: big || c };
 }
 
-// 存檔用小圖（AI 辨識用大圖，資料庫只存這張，省空間）：先降品質，還太大才再縮尺寸，壓到約 80 KB 以內
-const SAVE_BYTES = 80 * 1024;
+// 存檔用的圖（AI 辨識用的 1280 圖不存）：長邊 1600 讓放大看車牌清楚；先降品質，還太大才再縮尺寸，壓到約 150 KB 以內（專案 6 天，免費資料庫 500 MB 要裝得下）
+const SAVE_MAX = 1600;
+const SAVE_BYTES = 150 * 1024;
 function saveCopy(src) {
   let url = '';
-  for (const max of [960, 800, 640]) {
+  for (const max of [SAVE_MAX, 1280, 960]) {
     const k = Math.min(1, max / Math.max(src.width, src.height));
     const c = document.createElement('canvas');
     c.width = Math.round(src.width * k);
@@ -191,7 +199,7 @@ function saveCopy(src) {
     const g = c.getContext('2d');
     g.imageSmoothingQuality = 'high';
     g.drawImage(src, 0, 0, c.width, c.height);
-    for (const q of [0.7, 0.6, 0.5, 0.4]) {
+    for (const q of [0.8, 0.7, 0.6, 0.5]) {
       url = c.toDataURL('image/jpeg', q);
       if (url.length * 0.75 <= SAVE_BYTES) return url;
     }
@@ -331,7 +339,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let shrinkChain = Promise.resolve();
 function prepare(job) {
   const p = shrinkChain.then(async () => {
-    const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null);
+    const { dataUrl, canvas } = await shrink(job.file, job.stamp ? job.takenAt : null, 1280, SAVE_MAX);
     job.body = JSON.stringify({ image: dataUrl, saveImage: canvas ? saveCopy(canvas) : undefined, direction: job.dir, takenAt: job.takenAt.toISOString(), timeSource: job.timeSource, filename: job.file.name, gapId: job.gapId, key: job.key });
     if (canvas) {
       const c = document.createElement('canvas');
