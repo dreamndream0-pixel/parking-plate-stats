@@ -80,3 +80,16 @@ test('盤點拍到的過夜車接回原本那筆，進場時間不重新起算',
   ]);
   assert.deepEqual(t.map((x) => x.status).sort(), ['inside', 'missing_exit']);
 });
+
+test('繳費網站查到更早的進場時間就用它', () => {
+  const ev = [
+    { id: 1, plate: 'AHU-0197', direction: 'in', taken_at: '2026-12-15T01:02:34.000Z', photo: 'a.jpg', gap_id: 5, estimated_from: '2026-12-14T13:00:00.000Z', altob_entry_at: '2026-12-01T07:37:28.000Z' },
+    { id: 2, plate: 'AHU-0197', direction: 'in', taken_at: '2026-12-16T01:00:00.000Z', photo: 'b.jpg', gap_id: 6 },
+  ];
+  const [s] = pairSessions(ev);
+  assert.equal(s.entry_time, '2026-12-01T07:37:28.000Z');
+  assert.equal(s.entry_altob, true);
+  assert.equal(s.entry_estimated_from, null);
+  assert.equal(s.entry_photo, 'a.jpg');
+  assert.equal(s.status, 'inside');
+});

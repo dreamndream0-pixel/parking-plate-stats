@@ -123,7 +123,7 @@ const dayStartIso = (ymd) => new Date(`${ymd}T00:00:00`).toISOString();
 const dayEndIso = (ymd) => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + 1); return d.toISOString(); };
 const toLocalInput = (iso) => { const d = new Date(iso); return `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 
-const SRC_TEXT = { typed: '手動輸入', gap: '系統推估', exif: '照片時間', camera: '拍照當下', file: '檔案時間', upload: '上傳時間', manual: '手動修改' };
+const SRC_TEXT = { typed: '手動輸入', gap: '系統推估', exif: '照片時間', camera: '拍照當下', file: '檔案時間', upload: '上傳時間', manual: '手動修改', altob: '繳費網站' };
 const STATUS = {
   done: ['已出場', ''],
   inside: ['在場內', 'in'],
@@ -697,7 +697,7 @@ async function loadEvents() {
   const { events } = await api(`/api/events?${p}`);
   const list = $('#evList');
   list.innerHTML = events.map((e) => `<li class="item">
-      ${e.photo ? `<img src="${esc(photoUrl(e.photo))}" data-photo="${esc(e.photo)}" alt="" loading="lazy">` : `<div class="nophoto">${e.time_source === 'gap' ? '盤點時<br>沒拍到' : '沒有照片'}</div>`}
+      ${e.photo ? `<img src="${esc(photoUrl(e.photo))}" data-photo="${esc(e.photo)}" alt="" loading="lazy">` : `<div class="nophoto">${e.time_source === 'gap' ? '盤點時<br>沒拍到' : e.time_source === 'altob' ? '繳費網站<br>已離場' : '沒有照片'}</div>`}
       <div class="meta">
         <div class="inline small">
           <input type="datetime-local" step="1" value="${toLocalInput(e.taken_at)}" data-time="${e.id}" aria-label="拍攝時間">
@@ -1130,8 +1130,8 @@ async function loadFees() {
     : '<span class="small">沒有已出場的臨停車</span>';
   $('#fBody').innerHTML = r.rows.map((x) => `<tr>
     <td><span class="plate">${esc(x.plate)}</span><div>${payLink(x.plate)}</div></td>
-    <td>${timeLink(x.entry_time, x.entry_photo)}</td>
-    <td>${x.exit_time ? (x.rule ? `${esc(fmtTime(x.exit_time))}<div class="small">${x.rule === 'night' ? '晚上出場，記 22:00' : '下班時還在，記 22:00'}</div>` : timeLink(x.exit_time, x.exit_photo)) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
+    <td>${timeLink(x.entry_time, x.entry_photo)}${x.entry_altob ? '<div class="small">繳費網站的進場時間</div>' : ''}</td>
+    <td>${x.exit_time ? (x.rule ? `${esc(fmtTime(x.exit_time))}<div class="small">盤點時不見，員工 ${esc(fmtTime(x.leave_at))} 離開，記 1 小時後</div>` : timeLink(x.exit_time, x.exit_photo)) : `<span class="tag in">在場內</span><div><button type="button" class="btn sm out-soft exitbtn" data-exit="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">出場</button></div>`}</td>
     <td>${x.estimated ? fmtDurRange(x.minMin, x.maxMin) : fmtDur(x.minutes)}</td>
     <td class="money">${x.estimated ? `<span class="tag est">盤點</span><div class="small">${money(x.feeMin)}～${money(x.feeMax)}</div>` : x.fee ? `${money(x.fee)}${x.holidayFee ? `<div class="small">${x.holidayFee === x.fee ? '假日' : `含假日 ${money(x.holidayFee)}`}</div>` : ''}${x.overnight ? '<div class="small">過夜，隔天起收上限</div>' : x.capped ? '<div class="small">已達上限</div>' : ''}` : '免費'}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="small">沒有資料</td></tr>';

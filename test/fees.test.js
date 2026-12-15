@@ -14,16 +14,16 @@ test('白天員工短暫離開：直接用拍照時間，不再推估', () => {
   assert.equal(r.estimated.count, 0);
 });
 
-test('晚上出場（早上盤點時已不在）→ 出場記當晚 22:00', () => {
+test('晚上出場（早上盤點時已不在）→ 出場記員工離開 + 1 小時', () => {
   // 12/2 19:00 進場；員工 21:00 下班，12/3 08:50 盤點時不在 → 出場 12/2 22:00，3 小時 = 6 段 × 30 = 180
   const s = [{ plate: 'N', status: 'done', entry_time: tw('2026-12-02T19:00'), exit_time: tw('2026-12-03T08:50'), exit_estimated_from: tw('2026-12-02T21:00'), monthly: null }];
   const r = summarizeFees(s, { now: twMs('2026-12-03T12:00'), ...OPT });
   assert.equal(r.rows[0].exit_time, tw('2026-12-02T22:00'));
   assert.equal(r.rows[0].fee, 180);
   assert.equal(r.rows[0].rule, 'night');
-  // 員工半夜才按離開（00:30）也一樣算前一晚 22:00
+  // 員工半夜才按離開（00:30）→ 記 01:30
   const s2 = [{ ...s[0], exit_estimated_from: tw('2026-12-03T00:30') }];
-  assert.equal(billOf(s2[0], OPT).end, twMs('2026-12-02T22:00'));
+  assert.equal(billOf(s2[0], OPT).end, twMs('2026-12-03T01:30'));
   const d = dailyReport(s, { now: twMs('2026-12-03T12:00'), ...OPT });
   assert.deepEqual(d.map((x) => [x.date, x.revenue]), [['2026-12-02', 180], ['2026-12-03', 0]]);
 });
@@ -42,16 +42,14 @@ test('過夜、早上盤點還在：進場那天算到 24:00，之後每天收�
   assert.deepEqual(r.byDay, { holiday: 700, weekday: 200 });
 });
 
-test('下班時還在、之後沒再拍到 → 記當晚 22:00 出場；還沒到 22:00 就照算到現在', () => {
+test('下班時還在、還沒盤點 → 不先記出場，照算到現在', () => {
   const s = { plate: 'C', status: 'inside', entry_time: tw('2026-12-06T18:00'), last_seen: tw('2026-12-06T18:00'), exit_time: null, monthly: null };
   const before = summarizeFees([s], { now: twMs('2026-12-06T20:00'), ...OPT });
   assert.deepEqual(before.inside, { count: 1, amount: 160 }); // 2 小時假日 4 × 40
-  const after = summarizeFees([s], { now: twMs('2026-12-07T08:00'), ...OPT });
-  assert.equal(after.inside.count, 0);
-  assert.equal(after.exited.count, 1);
-  assert.equal(after.rows[0].exit_time, tw('2026-12-06T22:00'));
-  assert.equal(after.rows[0].fee, 320); // 4 小時 × 80 → 假日上限 350 以內
-  assert.equal(after.rows[0].rule, 'closing');
+  const leaves = [{ start_at: tw('2026-12-06T20:30'), end_at: null, audit_done: false }];
+  const later = summarizeFees([s], { now: twMs('2026-12-06T23:00'), ...OPT, leaves });
+  assert.equal(later.inside.count, 1);
+  assert.equal(later.exited.count, 0);
 });
 
 test('盤點才出現的車：拍照當下就是進場時間', () => {
@@ -157,4 +155,25 @@ test('推估車的停車時間範圍：最短（拍到進場到出場）～最�
   const s = { entry_time: '2026-12-04T00:54:28Z', exit_time: '2026-12-04T01:08:50Z', entry_estimated_from: '2026-12-03T13:00:04Z' };
   assert.deepEqual(durationRange(s), { min: 14, max: 729 });
   assert.equal(durationRange({ entry_time: s.entry_time, exit_time: s.exit_time }), null);
+});
+
+test('員工 20:30 下班：晚上出場記 21:30，不是 22:00', () => {
+  const leaves = [{ start_at: tw('2026-12-02T20:30'), end_at: tw('2026-12-03T08:50'), audit_done: true }];
+  // 盤點記的 estimated_from 是最後一次拍到（20:40），員工實際 20:30 離開 → 21:30
+  const s = { plate: 'L', status: 'done', entry_time: tw('2026-12-02T19:00'), exit_time: tw('2026-12-03T08:50'), exit_estimated_from: tw('2026-12-02T20:40'), monthly: null };
+  const b = billOf(s, { ...OPT, leaves });
+  assert.equal(b.end, twMs('2026-12-02T21:30'));
+  assert.equal(b.rule, 'night');
+  assert.equal(b.leave, twMs('2026-12-02T20:30'));
+  assert.equal(b.fee, 150); // 2.5 小時 = 5 段 × 30
+  const r = summarizeFees([s], { now: twMs('2026-12-03T12:00'), ...OPT, leaves });
+  assert.equal(r.rows[0].exit_time, tw('2026-12-02T21:30'));
+  assert.equal(r.rows[0].leave_at, tw('2026-12-02T20:30'));
+  // 員工 17:00 就離開、隔天早上才盤點 → 18:00
+  const early = [{ start_at: tw('2026-12-02T17:00'), end_at: tw('2026-12-03T08:50'), audit_done: true }];
+  const s2 = { ...s, entry_time: tw('2026-12-02T15:00'), exit_estimated_from: tw('2026-12-02T17:00') };
+  assert.equal(billOf(s2, { ...OPT, leaves: early }).end, twMs('2026-12-02T18:00'));
+  // 出場不會晚於盤點拍到不在的時間
+  const short = { ...s, exit_time: tw('2026-12-02T21:10'), exit_estimated_from: tw('2026-12-02T20:45') };
+  assert.equal(billOf(short, { ...OPT, leaves: [{ start_at: tw('2026-12-02T20:45'), end_at: tw('2026-12-02T21:10'), audit_done: true }] }).end, twMs('2026-12-02T21:10'));
 });
