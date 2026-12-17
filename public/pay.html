@@ -23,6 +23,10 @@
   .pay-photo:hover, .pay-photo:focus-visible { border-color: var(--accent); }
   .pay-photo img, .pay-photo .nophoto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--line); display: grid; place-items: center; color: var(--muted); font-size: 14px; }
   .staff summary { cursor: pointer; color: var(--muted); }
+  .ps-paused { font-size: 18px; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
+  .ps-paused b { font-family: ui-monospace, Consolas, monospace; }
+  .ps-total { font-size: 26px; margin-bottom: 12px; }
+  .ps-total b { font-size: 32px; }
 </style>
 </head>
 <body>
@@ -41,30 +45,21 @@
     <div id="payDone" class="pay-done" hidden></div>
     <p id="payErr" class="err small"></p>
 
-    <!-- 選到車：顯示金額、收現金 -->
+    <!-- 選到車：按下車牌那一刻計時暫停，顯示共停多久和金額 -->
     <div class="card pay-sel" id="paySel" hidden>
+      <div class="ps-paused">⏸ 繳費時間 <b id="psAt"></b><span class="small">（已暫停計時）</span></div>
+      <div class="ps-total">共停 <b id="psDur"></b></div>
       <div class="ps-top">
         <div id="psPhoto" class="ps-photo"></div>
         <div>
           <div class="ps-plate" id="psPlate"></div>
           <div class="small">進場 <span id="psEntry"></span></div>
-          <div class="small">停車 <span id="psDur"></span>（算到現在）</div>
         </div>
       </div>
       <div class="ps-fee-row"><span>應繳</span><b id="psFee" class="ps-fee"></b></div>
       <div class="small" id="psNote"></div>
-      <div id="psCashRow">
-        <label class="ps-cash">收到現金 <input type="number" id="psCash" class="num wide" min="0" step="1" inputmode="numeric" placeholder="金額"> 元</label>
-        <div class="row" id="psQuick">
-          <button type="button" class="btn sm" data-cash="exact">剛好</button>
-          <button type="button" class="btn sm" data-cash="100">$100</button>
-          <button type="button" class="btn sm" data-cash="500">$500</button>
-          <button type="button" class="btn sm" data-cash="1000">$1000</button>
-        </div>
-        <div id="psChange" class="ps-change"></div>
-      </div>
       <div class="actions two" style="margin-top:12px">
-        <button type="button" class="btn big primary" id="psPay" disabled>✅ 付現金</button>
+        <button type="button" class="btn big primary" id="psPay" disabled>✅ 確認繳費</button>
         <button type="button" class="btn big" id="psCancel">不是這台，重選</button>
       </div>
     </div>

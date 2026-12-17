@@ -100,13 +100,21 @@ async function refreshPay() {
     renderPay();
   } catch (e) { $('#payErr').textContent = e.message; }
 }
-const selCar = () => paySel && payData?.cars.find((c) => c.plate === paySel.plate && c.entry_time === paySel.entry_time);
+// 選到的車：按下車牌那一刻的費用快照（計時暫停），之後每 30 秒的重算不影響它
+const selCar = () => paySel;
+const HOLD_MIN = 10; // 選了車沒繳費，10 分鐘後自動取消（伺服器最多保留 15 分鐘）
+let holdTimer = null;
+// 共停多少時間：天、時、分都寫出來
+const fmtDurFull = (min) => {
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  return [d && `${d} 天`, (d || h) && `${h} 小時`, `${m} 分`].filter(Boolean).join(' ');
+};
 
 // 數字鍵
 function setDigits(v) {
   digits = onlyDigits(v).slice(0, 8);
   $('#payQ').value = digits;
-  paySel = null;
+  clearSel();
   $('#payDone').hidden = true;
   renderPay();
 }
@@ -158,64 +166,64 @@ function renderPaySel() {
   if (!c) { paySel = null; return; }
   $('#psPhoto').innerHTML = c.entry_photo ? `<img src="${esc(photoUrl(c.entry_photo))}" alt="${esc(c.plate)} 的進場照片">` : '<div class="nophoto">沒有照片</div>';
   $('#psPlate').textContent = c.plate;
+  $('#psAt').textContent = fmtTime(c.at);
   $('#psEntry').textContent = fmtTime(c.entry_time);
-  $('#psDur').textContent = fmtDur(c.minutes);
+  $('#psDur').textContent = fmtDurFull(c.minutes);
   $('#psFee').textContent = c.monthly ? '免費' : money(c.fee);
   $('#psNote').textContent = c.monthly ? '月租車，不用付費' : c.fee === 0 ? '還在免費時間內' : c.capped ? '已到每日上限' : '';
-  $('#psCashRow').hidden = c.fee === 0;
-  $$('#psQuick [data-cash]').forEach((b) => { b.hidden = b.dataset.cash !== 'exact' && Number(b.dataset.cash) < c.fee; });
-  updateChange();
+  updatePayBtn();
 }
-function updateChange() {
+function updatePayBtn() {
   const c = selCar();
   if (!c) return;
-  const v = $('#psCash').value, cash = Number(v);
-  const enough = c.fee === 0 || (v !== '' && cash >= c.fee);
-  $('#psChange').textContent = c.fee === 0 ? '' : v === '' ? '請輸入收到的現金' : cash < c.fee ? `還差 ${money(c.fee - cash)}` : `找零 ${money(cash - c.fee)}`;
-  $('#psChange').className = `ps-change${v !== '' && cash < c.fee ? ' err' : ''}`;
-  $('#psPay').disabled = !enough || payBusy;
-  $('#psPay').textContent = c.fee === 0 ? '✅ 放行出場' : `✅ 付現金 ${money(c.fee)}`;
+  $('#psPay').disabled = payBusy;
+  $('#psPay').textContent = c.fee === 0 ? '✅ 放行出場' : `✅ 確認繳費 ${money(c.fee)}`;
 }
-$('#payList').addEventListener('click', (ev) => {
+function clearSel() {
+  paySel = null;
+  clearTimeout(holdTimer);
+}
+// 按下車牌：向伺服器拿這一刻的費用，計時就停在這一刻
+$('#payList').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-plate]');
-  if (!b) return;
-  paySel = { plate: b.dataset.plate, entry_time: b.dataset.entry };
-  $('#psCash').value = '';
-  renderPay();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!b || payBusy) return;
+  const plate = b.dataset.plate, entry = b.dataset.entry;
+  b.disabled = true;
+  try {
+    payData = await api(`/api/pay?${payToday()}`);
+    const c = payData.cars.find((x) => x.plate === plate && x.entry_time === entry);
+    if (!c) { alert('這台車已經出場，請重新輸入'); renderPay(); return; }
+    paySel = { ...c, at: payData.now };
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => { if (paySel && !payBusy) { clearSel(); renderPay(); } }, HOLD_MIN * 60e3);
+    renderPay();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (e) { alert(e.message); } finally { b.disabled = false; }
 });
-$('#psCash').addEventListener('input', updateChange);
-$('#psQuick').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-cash]');
-  if (!b) return;
-  $('#psCash').value = b.dataset.cash === 'exact' ? selCar().fee : b.dataset.cash;
-  updateChange();
-});
-$('#psCancel').addEventListener('click', () => { paySel = null; renderPay(); });
+$('#psCancel').addEventListener('click', () => { clearSel(); renderPay(); });
 $('#psPay').addEventListener('click', async () => {
   const c = selCar();
   if (!c || payBusy) return;
   payBusy = true;
-  updateChange();
+  updatePayBtn();
   try {
-    const cash = c.fee === 0 ? 0 : Number($('#psCash').value);
-    const { payment: p } = await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, cash }) });
-    paySel = null;
-    $('#psCash').value = '';
+    const { payment: p } = await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, at: c.at }) });
+    clearSel();
     digits = '';
     $('#payQ').value = '';
     $('#payDone').hidden = false;
-    $('#payDone').innerHTML = `✅ <b>${esc(p.plate)}</b> 繳費完成，可以出場　${p.fee ? `收 ${money(p.cash)}，<b class="big-change">找零 ${money(p.change_amt)}</b>` : '（免費）'}<div class="small">謝謝光臨，一路順風</div>`;
+    $('#payDone').innerHTML = `✅ <b>${esc(p.plate)}</b> 繳費完成 ${p.fee ? money(p.fee) : '（免費）'}，可以出場<div class="small">共停 ${esc(fmtDurFull(p.minutes))}・謝謝光臨，一路順風</div>`;
     await refreshPay();
     // 20 秒後清掉，換下一位客人
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => { $('#payDone').hidden = true; }, 20e3);
   } catch (e) {
     alert(e.message);
+    clearSel();
     await refreshPay();
   } finally {
     payBusy = false;
-    updateChange();
+    updatePayBtn();
   }
 });
 $('#payHist').addEventListener('click', async (ev) => {

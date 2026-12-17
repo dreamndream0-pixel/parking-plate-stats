@@ -26,6 +26,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const PASSWORD = process.env.APP_PASSWORD || '';
 // 「合計」（收費金額）另外一道密碼
 const FEE_PASSWORD = process.env.FEE_PASSWORD || '12345';
+const PAY_HOLD_MIN = 15; // 繳費機：按下車牌後暫停的時間最多保留幾分鐘
 const payBusy = new Set(); // 繳費機：同一台車同時只處理一筆收款
 const SETTING_KEYS = ['feeRate', 'feeFree', 'feeHoliday', 'capWeekday', 'capHoliday', 'holidays', 'feeCap', 'mCap', 'mFee', 'motoFee'];
 
@@ -328,17 +329,21 @@ async function handleApi(req, res, url) {
       });
     }
     if (url.pathname === '/api/pay' && req.method === 'POST') {
-      const { plate, entryTime, fee: quoted, cash } = await readJson(req, 10_000);
+      const { plate, entryTime, fee: quoted, cash, at } = await readJson(req, 10_000);
       const key = `${lot.id}|${plate}`;
       if (payBusy.has(key)) return send(res, 409, { error: '這台車正在收款中，請稍等' });
       payBusy.add(key);
       try {
-        const now = Date.now();
+        // at：客人按下車牌那一刻（計時暫停），照這個時間算費用、記出場；最多保留 PAY_HOLD_MIN 分鐘
+        const real = Date.now();
+        const now = at ? Date.parse(at) : real;
+        if (Number.isNaN(now) || now > real + 60e3) return send(res, 400, { error: '繳費時間不正確，請重新選車' });
+        if (real - now > PAY_HOLD_MIN * 60e3) return send(res, 409, { error: `選車超過 ${PAY_HOLD_MIN} 分鐘，請重新選車` });
         const q = (await insideNow(now)).find((x) => x.plate === plate && x.entry_time === entryTime);
-        if (!q) return send(res, 409, { error: `${plate} 已經出場或紀錄有變，請重新整理` });
-        // 畫面上的金額和現在算的不一樣（剛好跨過計費點）→ 請櫃檯重新確認
-        if (Number(quoted) !== q.fee) return send(res, 409, { error: `時間跨過計費點，金額變成 $${q.fee}，請重新確認`, fee: q.fee });
-        const change = changeOf(q.fee, q.fee === 0 ? (cash || 0) : cash);
+        if (!q) return send(res, 409, { error: `${plate} 已經出場或紀錄有變，請重新選車` });
+        if (Number(quoted) !== q.fee) return send(res, 409, { error: `金額變成 $${q.fee}，請重新選車`, fee: q.fee });
+        const paid = cash == null || cash === '' ? q.fee : cash; // 沒輸入收多少現金就當剛好
+        const change = changeOf(q.fee, paid);
         if (change == null) return send(res, 400, { error: `收的現金不夠，要收 $${q.fee}` });
         const t = new Date(now).toISOString();
         const e = await store.insertEvent({
@@ -347,7 +352,7 @@ async function handleApi(req, res, url) {
         });
         const p = await store.addPayment({
           plate, entry_time: q.entry_time, exit_time: t, minutes: q.minutes, fee: q.fee,
-          cash: Number(cash) || 0, change_amt: change, monthly: q.monthly, event_id: e.id,
+          cash: Number(paid) || 0, change_amt: change, monthly: q.monthly, event_id: e.id,
         });
         return send(res, 200, { payment: p });
       } finally { payBusy.delete(key); }
