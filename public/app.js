@@ -1383,7 +1383,19 @@ function renderHolidays() {
   $$('.holiday-only').forEach((el) => { el.hidden = !on; });
   $('#feeRateLabel').textContent = on ? '平日每半小時' : '每半小時';
   $('#feePerHour').textContent = `（每小時：平日 ${money(($('#feeRate').value || 15) * 2)}、假日 ${money(($('#feeHoliday').value || holidayDefault()) * 2)}）`;
+  renderFeeSum();
   $('#holList').innerHTML = holidays().map((d) => `<button type="button" class="btn sm" data-hol="${esc(d)}" aria-label="刪除 ${esc(d)}">${esc(d.slice(5).replace('-', '/'))} ✕</button>`).join(' ');
+}
+// 費率收合時，標題列顯示目前的費率
+function renderFeeSum() {
+  const v = (id) => $('#' + id).value;
+  const on = holidayDefault() != null;
+  const parts = [`${on ? '平日' : ''}每半小時 ${v('feeRate') || 15} 元`];
+  if (on) parts.push(`假日 ${v('feeHoliday') || holidayDefault()} 元`);
+  parts.push(`前 ${v('feeFree') || 15} 分免費`);
+  if (v('capWeekday') || v('capHoliday')) parts.push(`上限 平日 ${v('capWeekday') || '不限'}／假日 ${v('capHoliday') || '不限'}`);
+  if (v('mCap')) parts.push(`月租 ${v('mCap')} 格`);
+  $('#feeSum').textContent = parts.join('、');
 }
 $('#holBtn').addEventListener('click', () => {
   const d = $('#holAdd').value;
@@ -1417,12 +1429,15 @@ async function loadFeeSettings() {
     if (forLot !== lot) return;
     shared = d.settings;
     $('#fSaved').textContent = shared ? '設定是所有裝置共用的' : '這個場地還沒有共用設定：改任何一格就會存成共用';
+    // 設定好了就預設收起來；還沒設定的場地打開讓人填
+    $('#feeSet').open = !shared;
   } catch { return; }
   fillFeeSettings();
   if (!$('#tab-fees').hidden) loadFees();
 }
 ['#feeCap', '#mCap', '#mFee', '#motoFee', '#capWeekday', '#capHoliday'].forEach((s) => $(s).addEventListener('input', () => {
   sset(s.slice(1), $(s).value);
+  renderFeeSum();
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));

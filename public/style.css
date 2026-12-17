@@ -248,3 +248,6 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .mseen { margin-bottom: 6px; line-height: 1.8; }
 .mseen .plate { font-size: 17px; font-weight: 700; }
 .mtable input.mask.full { font-size: 17px; font-weight: 700; }
+
+.fee-set > summary { cursor: pointer; padding: 6px 0; list-style-position: inside; }
+.fee-set[open] > summary { margin-bottom: 6px; border-bottom: 1px solid var(--line); }
