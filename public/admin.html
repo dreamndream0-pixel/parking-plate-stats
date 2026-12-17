@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>後台管理｜月租紀錄</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .admin { max-width: 1100px; margin: 0 auto; padding: 12px; }
+  .admin h2 { font-size: 18px; margin: 0 0 10px; }
+  .admin input, .admin select, .admin textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  .admin textarea { width: 100%; min-height: 120px; }
+  .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .grid-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted, #64748b); }
+  .atable { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .atable th, .atable td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; white-space: nowrap; }
+  .atable tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .atable tr.old td { opacity: .55; }
+  .atable td input { width: 100%; min-width: 70px; padding: 4px 6px; }
+  .tabs-mini { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs-mini button[aria-selected="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .muted { color: var(--muted, #64748b); }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .topbar a { color: inherit; }
+</style>
+</head>
+<body>
+<header class="top topbar">
+  <h1>🗂 後台管理・月租紀錄</h1>
+  <a href="/" class="small">← 回停車統計</a>
+</header>
+
+<main class="admin">
+  <section class="card" id="lockCard">
+    <h2>🔒 請輸入合計密碼</h2>
+    <form id="lockForm" class="row">
+      <input id="lockPw" type="password" inputmode="numeric" autocomplete="off" placeholder="合計密碼">
+      <button class="btn primary" type="submit">進入後台</button>
+      <span id="lockErr" class="err small"></span>
+    </form>
+  </section>
+
+  <div id="main" hidden>
+    <section class="card">
+      <div class="topbar"><h2>停車場站</h2><button class="btn sm" id="addStationBtn" type="button">＋ 新增場站</button></div>
+      <form id="stationForm" hidden>
+        <div class="grid-form">
+          <label>場站名稱＊<input name="name" required maxlength="100" placeholder="例：綠美圖停車場"></label>
+          <label>地區<input name="area" maxlength="100" placeholder="例：台中西屯區"></label>
+          <label>業者<input name="operator" maxlength="100" placeholder="例：俥亭停車"></label>
+          <label>名單網址<input name="source_url" maxlength="500" placeholder="https://…"></label>
+          <label>備註<input name="note" maxlength="500"></label>
+        </div>
+        <div class="row">
+          <button class="btn primary" type="submit" id="stationSave">儲存</button>
+          <button class="btn" type="button" id="stationCancel">取消</button>
+          <span id="stationErr" class="err small"></span>
+        </div>
+      </form>
+      <div class="table-wrap">
+        <table class="atable">
+          <thead><tr><th>場站</th><th>地區</th><th>業者</th><th>目前有效</th><th>全部紀錄</th><th></th></tr></thead>
+          <tbody id="stationBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="detail" hidden>
+      <div class="topbar">
+        <h2 id="dTitle"></h2>
+        <div class="row">
+          <button class="btn sm" type="button" id="dEdit">編輯場站</button>
+          <button class="btn sm" type="button" id="dCsv">匯出 CSV</button>
+          <button class="btn sm" type="button" id="dDelete">刪除場站</button>
+        </div>
+      </div>
+      <div class="small muted" id="dSub"></div>
+
+      <h2 style="margin-top:14px">新增月租</h2>
+      <div class="tabs-mini" role="tablist">
+        <button class="btn sm" type="button" data-add="yp" aria-selected="true">從俥亭網址匯入</button>
+        <button class="btn sm" type="button" data-add="paste" aria-selected="false">貼上名單</button>
+        <button class="btn sm" type="button" data-add="one" aria-selected="false">手動一筆</button>
+      </div>
+
+      <div data-pane="yp">
+        <div class="row">
+          <input id="ypUrl" style="flex:1;min-width:240px" placeholder="https://www.youparking.com.tw/enroll-info.php?id=…">
+          <button class="btn" type="button" id="ypRead">讀取名單</button>
+        </div>
+      </div>
+      <div data-pane="paste" hidden>
+        <textarea id="pasteText" placeholder="從網頁或 Excel 複製整個表格貼上；每行要有車號，例如：&#10;0001號	詹○葳	BEF-9887	096****195	一般"></textarea>
+        <div class="row"><button class="btn" type="button" id="pasteRead">整理名單</button></div>
+      </div>
+      <form data-pane="one" id="oneForm" hidden>
+        <div class="grid-form">
+          <label>車號＊<input name="plate" required maxlength="12"></label>
+          <label>姓名<input name="name" maxlength="50"></label>
+          <label>電話<input name="phone" maxlength="50"></label>
+          <label>身分<input name="kind" maxlength="50" placeholder="一般"></label>
+          <label>籤號<input name="lot_no" maxlength="50"></label>
+        </div>
+      </form>
+
+      <!-- 共同欄位：整批套用 -->
+      <div class="grid-form" id="common">
+        <label>月票種類<input id="cTicket" maxlength="50" placeholder="平日／全日／夜間"></label>
+        <label>年度<input id="cPeriod" maxlength="50" placeholder="116年度"></label>
+        <label>開始日<input id="cStart" type="date"></label>
+        <label>結束日<input id="cEnd" type="date"></label>
+        <label>狀態<select id="cStatus"><option>租用中</option><option>登記</option><option>中籤</option><option>候補</option><option>已退租</option></select></label>
+        <label>備註<input id="cNote" maxlength="500"></label>
+      </div>
+
+      <div id="preview" hidden>
+        <div class="small" id="pvInfo"></div>
+        <div class="table-wrap">
+          <table class="atable">
+            <thead><tr><th><input type="checkbox" id="pvAll" checked aria-label="全選"></th><th>籤號</th><th>車號</th><th>姓名</th><th>電話</th><th>身分</th><th></th></tr></thead>
+            <tbody id="pvBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn primary" type="button" id="saveRentals">存進月租紀錄</button>
+        <span id="addMsg" class="small"></span>
+      </div>
+
+      <h2 style="margin-top:18px">月租紀錄</h2>
+      <div class="row">
+        <select id="fShow"><option value="active">目前有效</option><option value="all">全部（含過期）</option></select>
+        <select id="fPeriod"><option value="">所有年度</option></select>
+        <input id="fSearch" placeholder="搜尋車號／姓名" style="min-width:160px">
+        <span class="small muted" id="fCount"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="atable">
+          <thead><tr><th>籤號</th><th>車號</th><th>姓名</th><th>電話</th><th>身分</th><th>月票</th><th>年度</th><th>期間</th><th>狀態</th><th>備註</th><th></th></tr></thead>
+          <tbody id="rBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="loginDlg" class="repeat-dlg">
+  <form id="loginForm">
+    <div class="repeat-title" style="color:var(--text)">🔑 網站密碼</div>
+    <p class="small">請輸入進網站用的密碼（不是合計密碼）</p>
+    <input id="loginPw" type="password" autocomplete="current-password" class="plate-input manual">
+    <p id="loginErr" class="err small"></p>
+    <div class="actions two">
+      <button class="btn big primary" type="submit">確定</button>
+      <button class="btn big" type="button" id="loginCancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="admin.js"></script>
+</body>
+</html>

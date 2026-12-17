@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createStore } from './lib/store.js';
+import { createStore, STATION_FIELDS, RENTAL_FIELDS } from './lib/store.js';
 import { pairSessions, resolveDirections, normalizePlate } from './lib/pairing.js';
 import { recognizePlates, mockRecognize } from './lib/recognize.js';
 import { buildMatcher, normalizeMonthlyKey, readMonthlyList, seenByMask } from './lib/monthly.js';
@@ -15,6 +15,7 @@ import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
 import { parkbossFlow, mergeParkboss } from './lib/parkboss.js';
 import { summarizeFees, dailyReport, holidayChecker, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
+import { fetchEnrollInfo, isYouparkingUrl, rocPeriod, ticketOf, stationOf, parsePasted } from './lib/youparking.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(ROOT, 'data');
@@ -120,6 +121,9 @@ async function handleApi(req, res, url) {
 
   // 前端設定
   if (url.pathname === '/api/config') return send(res, 200, { needPassword: !!PASSWORD, mock: MOCK, lots: LOTS });
+
+  // ---------- 後台：停車場站與長期月租（不分場地，要合計密碼） ----------
+  if (url.pathname.startsWith('/api/admin/')) return handleAdmin(req, res, url);
 
   // 其他 API 都要指定場地，以下的 store 只讀寫這個場地的資料
   const lot = findLot(url.searchParams.get('lot'));
@@ -537,6 +541,89 @@ async function handleApi(req, res, url) {
     });
   }
 
+  return send(res, 404, { error: 'Not found' });
+}
+
+// ---------- 後台 ----------
+const clip = (v, n = 100) => String(v ?? '').trim().slice(0, n);
+const dateOrNull = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+function cleanStation(b) {
+  const s = {};
+  for (const k of STATION_FIELDS) if (b[k] !== undefined) s[k] = clip(b[k], k === 'note' || k === 'source_url' ? 500 : 100);
+  return s;
+}
+function cleanRental(b) {
+  const r = {};
+  for (const k of RENTAL_FIELDS) {
+    if (b[k] === undefined) continue;
+    if (k.endsWith('_date')) r[k] = dateOrNull(b[k]);
+    else if (k === 'plate') r[k] = clip(b[k], 12).toUpperCase().replace(/\s+/g, '');
+    else r[k] = clip(b[k], k === 'note' || k === 'source' ? 500 : 50);
+  }
+  return r;
+}
+async function handleAdmin(req, res, url) {
+  const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
+  const want = Buffer.from(FEE_PASSWORD);
+  if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+  const p = url.pathname.slice('/api/admin'.length);
+  const m = p.match(/^\/(stations|rentals)(?:\/(\d+))?$/);
+
+  if (p === '/stations' && req.method === 'GET') return send(res, 200, { stations: await rootStore.listStations() });
+  if (p === '/stations' && req.method === 'POST') {
+    const s = cleanStation(await readJson(req, 50_000));
+    if (!s.name) return send(res, 400, { error: '請填場站名稱' });
+    return send(res, 200, { station: await rootStore.addStation(s) });
+  }
+  if (m && m[1] === 'stations' && m[2] && req.method === 'PUT') {
+    const s = cleanStation(await readJson(req, 50_000));
+    if (s.name === '') return send(res, 400, { error: '場站名稱不能空白' });
+    await rootStore.updateStation(m[2], s);
+    return send(res, 200, { ok: true });
+  }
+  if (m && m[1] === 'stations' && m[2] && req.method === 'DELETE') {
+    await rootStore.deleteStation(m[2]);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/rentals' && req.method === 'GET') {
+    const id = Number(url.searchParams.get('station'));
+    if (!id) return send(res, 400, { error: '沒有指定場站' });
+    return send(res, 200, { rentals: await rootStore.listRentals(id) });
+  }
+  // 一次加多筆（手動一筆、貼上名單、俥亭匯入都走這裡）
+  if (p === '/rentals' && req.method === 'POST') {
+    const { station, rows = [] } = await readJson(req, 2_000_000);
+    if (!Number(station)) return send(res, 400, { error: '沒有指定場站' });
+    const clean = rows.slice(0, 5000).map((r) => ({ ...cleanRental(r), station_id: Number(station) })).filter((r) => r.plate);
+    if (!clean.length) return send(res, 400, { error: '沒有車號' });
+    await rootStore.addRentals(clean);
+    return send(res, 200, { added: clean.length });
+  }
+  if (m && m[1] === 'rentals' && m[2] && req.method === 'PUT') {
+    const r = cleanRental(await readJson(req, 50_000));
+    if (r.plate === '') return send(res, 400, { error: '車號不能空白' });
+    await rootStore.updateRental(m[2], r);
+    return send(res, 200, { ok: true });
+  }
+  if (m && m[1] === 'rentals' && m[2] && req.method === 'DELETE') {
+    await rootStore.deleteRental(m[2]);
+    return send(res, 200, { ok: true });
+  }
+  // 讀俥亭停車的公開登記名單（只讀，不會存；前端確認後再用 POST /rentals 存）
+  if (p === '/youparking' && req.method === 'GET') {
+    const u = url.searchParams.get('url') || '';
+    if (!isYouparkingUrl(u)) return send(res, 400, { error: '請貼俥亭停車的登記名單網址（enroll-info.php?id=…）' });
+    try {
+      const r = await fetchEnrollInfo(u);
+      return send(res, 200, { ...r, ...rocPeriod(r.title), ticket: ticketOf(r.title), station: stationOf(r.title) });
+    } catch (err) {
+      return send(res, 502, { error: `讀不到俥亭網站：${err.message}` });
+    }
+  }
+  if (p === '/parse' && req.method === 'POST') {
+    const { text = '' } = await readJson(req, 500_000);
+    return send(res, 200, { rows: parsePasted(text) });
+  }
   return send(res, 404, { error: 'Not found' });
 }
 

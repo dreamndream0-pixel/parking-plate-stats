@@ -132,3 +132,41 @@ grant select, insert on public.parkboss to anon;
 
 -- 即時數字（parkboss 頁面每 3 分鐘抓）src=live；歷史紀錄出來後網站改用 src=history
 alter table public.parkboss add column src text not null default 'history';
+
+-- 後台：停車場站與長期月租紀錄（和拍照統計的場地分開；改資料要合計密碼）
+create table public.stations (
+  id bigint generated always as identity primary key,
+  name text not null,
+  area text not null default '',
+  operator text not null default '',
+  source_url text not null default '',
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.stations enable row level security;
+create policy stations_app on public.stations for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.stations from anon, authenticated;
+grant select, insert, update, delete on public.stations to anon;
+
+create table public.rentals (
+  id bigint generated always as identity primary key,
+  station_id bigint not null references public.stations(id) on delete cascade,
+  plate text not null,
+  name text not null default '',
+  phone text not null default '',
+  kind text not null default '',      -- 身分（一般、身障…）
+  ticket text not null default '',    -- 月票種類（平日、全日…）
+  lot_no text not null default '',    -- 籤號
+  period text not null default '',    -- 年度，例如 116年度
+  start_date date,
+  end_date date,
+  status text not null default '租用中',
+  source text not null default '',    -- 來源網址
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index rentals_station_idx on public.rentals (station_id, end_date);
+alter table public.rentals enable row level security;
+create policy rentals_app on public.rentals for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.rentals from anon, authenticated;
+grant select, insert, update, delete on public.rentals to anon;
