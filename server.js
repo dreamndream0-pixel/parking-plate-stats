@@ -430,6 +430,8 @@ async function handleApi(req, res, url) {
       },
       moto: lot.moto ? motoSum(await motosIn(from, to)) : null,
       sessions: list,
+      // 「還在場內」清單：現在在場的全部車（不限日期，和上面「在場」的數字一致）
+      inside: inside.filter((s) => !q || s.plate.includes(q)),
     });
   }
 

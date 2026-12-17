@@ -710,14 +710,15 @@ async function loadStats() {
     </tr>`;
   };
   const none = (t) => `<tr><td colspan="5" class="small">${t}</td></tr>`;
-  const inside = data.sessions.filter((x) => x.status === 'inside').sort((a, b) => a.entry_time.localeCompare(b.entry_time));
+  // 在場清單不限日期：選「今天」時，之前進場還沒走的車也要列出來
+  const inside = (data.inside || data.sessions.filter((x) => x.status === 'inside')).slice().sort((a, b) => a.entry_time.localeCompare(b.entry_time));
   const done = data.sessions.filter((x) => x.status === 'done');
   const bad = data.sessions.filter((x) => x.status !== 'inside' && x.status !== 'done');
   $('#sInCount').textContent = inside.length;
   $('#sDoneCount').textContent = done.length;
   $('#sBadCount').textContent = bad.length;
   $('#sBadCard').hidden = !bad.length;
-  $('#sessIn').innerHTML = inside.map(row).join('') || none('這段期間進場的車都已出場');
+  $('#sessIn').innerHTML = inside.map(row).join('') || none('目前場內沒有車');
   $('#sessDone').innerHTML = done.map(row).join('') || none('這段期間沒有出場紀錄');
   $('#sessBad').innerHTML = bad.map(row).join('');
 }
