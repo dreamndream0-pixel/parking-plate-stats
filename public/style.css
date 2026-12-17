@@ -273,3 +273,23 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .admin-nav-title { font-weight: 700; margin-right: 4px; }
 .admin-nav #adminLock { margin-left: auto; }
 .admin-nav[hidden] { display: none; }
+
+/* 繳費機 */
+.pay-list { display: grid; gap: 6px; margin-top: 10px; max-height: 50vh; overflow: auto; }
+.pay-car { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 10px 12px; font: inherit; cursor: pointer; }
+.pay-car.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pc-plate { font: 700 18px ui-monospace, Consolas, monospace; }
+.pc-fee { font-weight: 700; font-size: 18px; }
+.pay-sel { border: 2px solid var(--accent); }
+.ps-top { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; }
+.ps-photo img, .ps-photo .nophoto { width: 140px; height: 100px; object-fit: cover; border-radius: 8px; background: var(--line); display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+.ps-plate { font: 700 28px ui-monospace, Consolas, monospace; }
+.ps-fee-row { display: flex; align-items: baseline; justify-content: space-between; margin-top: 12px; font-size: 18px; }
+.ps-fee { font-size: 40px; color: var(--accent); }
+.ps-cash { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 16px; }
+.ps-cash input { font-size: 22px; width: 6em; }
+.ps-change { margin-top: 8px; font-size: 22px; font-weight: 700; }
+.ps-change.err { color: var(--err); }
+.pay-done { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--in) 14%, transparent); font-size: 16px; }
+.pay-done .big-change { font-size: 22px; }
+#payHist tr.voided { opacity: .5; text-decoration: line-through; }

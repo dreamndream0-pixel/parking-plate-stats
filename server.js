@@ -15,6 +15,7 @@ import { LOTS, findLot } from './lib/lots.js';
 import { rawRows, buildRawXlsx } from './lib/report.js';
 import { parkbossFlow, mergeParkboss } from './lib/parkboss.js';
 import { summarizeFees, dailyReport, holidayChecker, isRough, DEFAULT_RATE, DEFAULT_FREE_MIN } from './lib/fees.js';
+import { feeOpts, quote, changeOf } from './lib/pay.js';
 import { fetchEnrollInfo, isYouparkingUrl, rocPeriod, ticketOf, stationOf, parsePasted } from './lib/youparking.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const PASSWORD = process.env.APP_PASSWORD || '';
 // 「合計」（收費金額）另外一道密碼
 const FEE_PASSWORD = process.env.FEE_PASSWORD || '12345';
+const payBusy = new Set(); // 繳費機：同一台車同時只處理一筆收款
 const SETTING_KEYS = ['feeRate', 'feeFree', 'feeHoliday', 'capWeekday', 'capHoliday', 'holidays', 'feeCap', 'mCap', 'mFee', 'motoFee'];
 
 if (!MOCK && !process.env.ANTHROPIC_API_KEY) {
@@ -302,6 +304,67 @@ async function handleApi(req, res, url) {
       confidence: null, vehicle: note.trim() ? `手動出場備註：${note.trim()}` : '', ai_plate: '', gate: '',
     });
     return send(res, 200, { id: e.id, takenAt: e.taken_at });
+  }
+
+  // ---------- 繳費機（有 pay 的場地）：查場內的車、算到現在的費用、收現金後記出場 ----------
+  if (url.pathname.startsWith('/api/pay')) {
+    if (!lot.pay) return send(res, 400, { error: '這個場地沒有繳費機' });
+    const tzo = Number(url.searchParams.get('tzo'));
+    const opts = feeOpts(await store.getSettings(), lot, url.searchParams.get('tzo') && Number.isFinite(tzo) ? tzo : 480);
+    const insideNow = async (now) => {
+      const monthly = await monthlyMatcher();
+      return pairSessions(await allEvents())
+        .filter((s) => s.status === 'inside' && s.entry_time)
+        .map((s) => quote(s, opts, now, monthly(s.plate)))
+        .filter(Boolean);
+    };
+    if (url.pathname === '/api/pay' && req.method === 'GET') {
+      const now = Date.now();
+      const cars = (await insideNow(now)).sort((a, b) => b.entry_time.localeCompare(a.entry_time));
+      const payments = await store.listPayments(url.searchParams.get('from'), url.searchParams.get('to'));
+      return send(res, 200, {
+        now: new Date(now).toISOString(), cars, payments,
+        rates: { rate: opts.rate, freeMin: opts.freeMin, holidayRate: opts.holidayRate ?? null, capWeekday: opts.capWeekday, capHoliday: opts.capHoliday },
+      });
+    }
+    if (url.pathname === '/api/pay' && req.method === 'POST') {
+      const { plate, entryTime, fee: quoted, cash } = await readJson(req, 10_000);
+      const key = `${lot.id}|${plate}`;
+      if (payBusy.has(key)) return send(res, 409, { error: '這台車正在收款中，請稍等' });
+      payBusy.add(key);
+      try {
+        const now = Date.now();
+        const q = (await insideNow(now)).find((x) => x.plate === plate && x.entry_time === entryTime);
+        if (!q) return send(res, 409, { error: `${plate} 已經出場或紀錄有變，請重新整理` });
+        // 畫面上的金額和現在算的不一樣（剛好跨過計費點）→ 請櫃檯重新確認
+        if (Number(quoted) !== q.fee) return send(res, 409, { error: `時間跨過計費點，金額變成 $${q.fee}，請重新確認`, fee: q.fee });
+        const change = changeOf(q.fee, q.fee === 0 ? (cash || 0) : cash);
+        if (change == null) return send(res, 400, { error: `收的現金不夠，要收 $${q.fee}` });
+        const t = new Date(now).toISOString();
+        const e = await store.insertEvent({
+          plate, direction: 'out', taken_at: t, time_source: 'pay', photo: '',
+          confidence: null, vehicle: q.monthly ? `繳費機：月租車（${q.monthly}）免費` : `繳費機：現金 $${q.fee}`, ai_plate: '', gate: '',
+        });
+        const p = await store.addPayment({
+          plate, entry_time: q.entry_time, exit_time: t, minutes: q.minutes, fee: q.fee,
+          cash: Number(cash) || 0, change_amt: change, monthly: q.monthly, event_id: e.id,
+        });
+        return send(res, 200, { payment: p });
+      } finally { payBusy.delete(key); }
+    }
+    // 收錯了：作廢這筆收款，車子回到場內（收款紀錄留著，標「作廢」）
+    if (url.pathname === '/api/pay/void' && req.method === 'POST') {
+      const { id } = await readJson(req, 10_000);
+      const p = await store.getPayment(id);
+      if (!p) return send(res, 404, { error: '找不到這筆收款' });
+      if (p.voided) return send(res, 409, { error: '這筆已經作廢了' });
+      if (p.event_id) {
+        const e = await store.getEvent(p.event_id);
+        if (e && e.time_source === 'pay' && e.plate === p.plate) await store.deleteEvent(e.id);
+      }
+      return send(res, 200, { payment: await store.voidPayment(p.id) });
+    }
+    return send(res, 404, { error: 'not found' });
   }
 
   // 機車：只記進場台數（有機車的場地才有）

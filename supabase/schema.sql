@@ -170,3 +170,25 @@ alter table public.rentals enable row level security;
 create policy rentals_app on public.rentals for all to anon using (public.app_ok()) with check (public.app_ok());
 revoke all on public.rentals from anon, authenticated;
 grant select, insert, update, delete on public.rentals to anon;
+
+-- 繳費機收款紀錄（櫃檯現金收費；作廢只標記，不刪）
+create table public.payments (
+  id bigint generated always as identity primary key,
+  lot text not null,
+  plate text not null,
+  entry_time timestamptz,
+  exit_time timestamptz not null,
+  minutes int not null default 0,
+  fee int not null default 0 check (fee >= 0),
+  cash int not null default 0 check (cash >= 0),
+  change_amt int not null default 0 check (change_amt >= 0),
+  monthly text not null default '',
+  event_id bigint,
+  voided boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index payments_lot_time_idx on public.payments (lot, exit_time);
+alter table public.payments enable row level security;
+create policy payments_app on public.payments for all to anon using (public.app_ok()) with check (public.app_ok());
+revoke all on public.payments from anon, authenticated;
+grant select, insert, update on public.payments to anon;
