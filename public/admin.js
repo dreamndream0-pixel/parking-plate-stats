@@ -1,4 +1,4 @@
-// 後台管理：停車場站與長期月租紀錄（要合計密碼；網站密碼和停車統計共用同一個）
+// 後台：停車場站與長期月租紀錄（後台密碼和合計、月租名單共用；網站密碼和停車統計共用同一個）
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -8,6 +8,11 @@ const ls = {
 };
 let password = ls.get('pw', '');
 let feePw = '';
+// 後台密碼存在這個分頁的 sessionStorage：從合計／月租名單過來不用再打一次
+const sess = {
+  get() { try { return sessionStorage.getItem('feePw') || ''; } catch { return ''; } },
+  set(v) { try { if (v) sessionStorage.setItem('feePw', v); else sessionStorage.removeItem('feePw'); } catch {} },
+};
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 // ---------- 網站密碼（同時多個請求被擋只問一次） ----------
@@ -53,6 +58,7 @@ $('#lockForm').addEventListener('submit', async (ev) => {
   try {
     const { stations: list } = await api('/api/admin/stations', { pw });
     feePw = pw;
+    sess.set(pw);
     stations = list;
     $('#lockCard').hidden = true;
     $('#main').hidden = false;
@@ -60,11 +66,14 @@ $('#lockForm').addEventListener('submit', async (ev) => {
     const want = Number(new URLSearchParams(location.search).get('station')) || Number(ls.get('adminStation', 0));
     if (stations.some((s) => s.id === want)) openStation(want);
   } catch (e) {
-    $('#lockErr').textContent = e.message;
+    if (e.status === 403) sess.set('');
+    $('#lockErr').textContent = e.status === 403 && !$('#lockPw').value ? '' : e.message;
     $('#lockPw').select();
   }
 });
-$('#lockPw').focus();
+// 已經在後台登入過（同一個分頁）就直接進去
+if (sess.get()) { $('#lockPw').value = sess.get(); $('#lockForm').requestSubmit(); $('#lockPw').value = ''; }
+else $('#lockPw').focus();
 
 // ---------- 場站 ----------
 let stations = [];

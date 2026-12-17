@@ -27,15 +27,15 @@
 </head>
 <body>
 <header class="top topbar">
-  <h1>🗂 後台管理・月租紀錄</h1>
-  <a href="/" class="small">← 回停車統計</a>
+  <h1>🗂 後台・場站月租紀錄</h1>
+  <a href="/#admin" class="small">← 回後台（合計／月租名單）</a>
 </header>
 
 <main class="admin">
   <section class="card" id="lockCard">
-    <h2>🔒 請輸入合計密碼</h2>
+    <h2>🔒 請輸入後台密碼</h2>
     <form id="lockForm" class="row">
-      <input id="lockPw" type="password" inputmode="numeric" autocomplete="off" placeholder="合計密碼">
+      <input id="lockPw" type="password" inputmode="numeric" autocomplete="off" placeholder="後台密碼">
       <button class="btn primary" type="submit">進入後台</button>
       <span id="lockErr" class="err small"></span>
     </form>
@@ -148,7 +148,7 @@
 <dialog id="loginDlg" class="repeat-dlg">
   <form id="loginForm">
     <div class="repeat-title" style="color:var(--text)">🔑 網站密碼</div>
-    <p class="small">請輸入進網站用的密碼（不是合計密碼）</p>
+    <p class="small">請輸入進網站用的密碼（不是後台密碼）</p>
     <input id="loginPw" type="password" autocomplete="current-password" class="plate-input manual">
     <p id="loginErr" class="err small"></p>
     <div class="actions two">

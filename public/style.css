@@ -267,3 +267,9 @@ td.money { font-variant-numeric: tabular-nums; text-align: right; font-weight: 6
 .cal-d.end { border-radius: 0 10px 10px 0; }
 .cal-d.start.end { border-radius: 10px; }
 .cal-pick { margin-top: 10px; font-size: 14px; color: var(--muted); text-align: center; min-height: 20px; }
+
+/* 後台子選單 */
+.admin-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 12px; }
+.admin-nav-title { font-weight: 700; margin-right: 4px; }
+.admin-nav #adminLock { margin-left: auto; }
+.admin-nav[hidden] { display: none; }

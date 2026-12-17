@@ -227,15 +227,22 @@ const STATUS = {
 };
 
 // ---------- 分頁 ----------
+const ADMIN_TABS = ['fees', 'monthly'];
 async function showTab(name) {
   closeMenu();
-  // 合計要先輸入密碼，取消就留在原本的分頁
-  if (name === 'fees' && !feePw && !(await askFeePw())) return;
+  // 「後台管理」：先到上次看的後台頁（預設合計）
+  if (name === 'admin') name = ADMIN_TABS.includes(store.get('adminTab')) ? store.get('adminTab') : 'fees';
+  const admin = ADMIN_TABS.includes(name);
+  // 後台要先輸入後台密碼，取消就留在原本的分頁
+  if (admin && !feePw && !(await askFeePw())) return;
   $$('.tabs > button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
-  $$('#menu [data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name));
-  $('#menuBtn').classList.toggle('active', ['monthly', 'fees'].includes(name));
+  $$('#menu [data-tab]').forEach((b) => b.setAttribute('aria-current', admin && b.dataset.tab === 'admin'));
+  $('#menuBtn').classList.toggle('active', admin);
+  $('#adminNav').hidden = !admin;
+  $$('#adminNav [data-admin]').forEach((b) => b.classList.toggle('sel', b.dataset.admin === name));
   $$('.panel').forEach((p) => (p.hidden = p.id !== `tab-${name}`));
-  if (name !== 'fees') store.set('tab', name); // 合計不記住，下次打開網頁不會直接停在合計
+  if (admin) store.set('adminTab', name);
+  else store.set('tab', name); // 後台不記住，下次打開網頁不會直接停在後台
   if (name === 'upload') loadMoto();
   if (name === 'stats') loadStats();
   if (name === 'events') loadEvents();
@@ -243,6 +250,7 @@ async function showTab(name) {
   if (name === 'fees') loadFees();
 }
 $$('.tabs > button, #menu [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$$('#adminNav [data-admin]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.admin)));
 
 // ---------- 漢堡選單 ----------
 function closeMenu() { $('#menu').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false'); }
@@ -1093,8 +1101,14 @@ $('#motoUndo').addEventListener('click', async () => {
 setInterval(() => { if (lot && !document.hidden && !$('#tab-upload').hidden) loadMoto(); }, 60000); // 別支手機加的也會更新
 
 // ---------- 合計（臨停收費） ----------
-// 合計密碼只放在記憶體：重新整理網頁或按「鎖上」就要重新輸入
-let feePw = '';
+// 後台密碼（合計、月租名單、場站月租紀錄共用）：存在這個分頁的 sessionStorage，
+// 在後台各頁之間切換不用重打；關掉分頁或按「登出後台」就要重新輸入
+const sess = {
+  get() { try { return sessionStorage.getItem('feePw') || ''; } catch { return ''; } },
+  set(v) { try { if (v) sessionStorage.setItem('feePw', v); else sessionStorage.removeItem('feePw'); } catch {} },
+};
+let feePw = sess.get();
+function lockAdmin() { feePw = ''; sess.set(''); showTab('upload'); }
 function askFeePw(error = '') {
   const dlg = $('#feeDlg');
   $('#feePw').value = '';
@@ -1116,6 +1130,7 @@ function askFeePw(error = '') {
       try {
         await fetchFees(pw);
         feePw = pw;
+        sess.set(pw);
         done(true);
       } catch (e) {
         $('#feeErr').textContent = e.message;
@@ -1198,7 +1213,7 @@ async function loadFees() {
   try {
     r = await fetchFees(feePw);
   } catch (e) {
-    if (/合計密碼/.test(e.message)) { feePw = ''; if (await askFeePw(e.message)) return loadFees(); return showTab('upload'); }
+    if (/後台密碼|合計密碼/.test(e.message)) { feePw = ''; sess.set(''); if (await askFeePw(e.message)) return loadFees(); return showTab('upload'); }
     $('#fNote').textContent = e.message;
     return;
   }
@@ -1511,7 +1526,8 @@ let feeTimer;
   clearTimeout(feeTimer);
   feeTimer = setTimeout(loadFees, 400);
 }));
-$('#feeLock').addEventListener('click', () => { feePw = ''; showTab('upload'); });
+$('#feeLock').addEventListener('click', lockAdmin);
+$('#adminLock').addEventListener('click', lockAdmin);
 
 // ---------- 啟動 ----------
 function renderLots() {
@@ -1555,7 +1571,10 @@ function selectLot(id) {
     started = true;
     setFeeRange('today');
     setRange('today');
-    return showTab(store.get('tab', 'upload'));
+    // 從場站月租紀錄按「回後台」回來：直接回後台
+    if (location.hash === '#admin') { history.replaceState(null, '', location.pathname); return showTab('admin'); }
+    const t = store.get('tab', 'upload');
+    return showTab(ADMIN_TABS.includes(t) ? 'upload' : t);
   }
   showTab($('.panel:not([hidden])').id.slice(4));
 }

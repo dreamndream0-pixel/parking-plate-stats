@@ -442,7 +442,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/settings' && req.method === 'PUT') {
     const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
     const want = Buffer.from(FEE_PASSWORD);
-    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '後台密碼錯誤' });
     const { settings = {} } = await readJson(req, 20_000);
     const clean = {};
     for (const k of SETTING_KEYS) {
@@ -460,7 +460,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/parkboss' && req.method === 'GET') {
     const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
     const want = Buffer.from(FEE_PASSWORD);
-    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '後台密碼錯誤' });
     if (!lot.parkboss) return send(res, 200, { enabled: false });
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
     const tzo = Number(url.searchParams.get('tzo'));
@@ -476,7 +476,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/fees' && req.method === 'GET') {
     const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
     const want = Buffer.from(FEE_PASSWORD);
-    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '後台密碼錯誤' });
     const num = (k, d) => { const raw = url.searchParams.get(k); const v = Number(raw); return raw && Number.isFinite(v) && v >= 0 ? v : d; };
     const rate = num('rate', DEFAULT_RATE);
     const freeMin = num('free', DEFAULT_FREE_MIN);
@@ -508,7 +508,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/report.xlsx' && req.method === 'GET') {
     const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
     const want = Buffer.from(FEE_PASSWORD);
-    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '後台密碼錯誤' });
     const tzo = Number(url.searchParams.get('tzo'));
     const rows = rawRows(pairSessions(await allEvents()), { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
     const buf = await buildRawXlsx(rows, { tzOffsetMin: Number.isFinite(tzo) && url.searchParams.get('tzo') ? tzo : 480, motos: lot.moto ? await motosIn(url.searchParams.get('from'), url.searchParams.get('to')) : null });
@@ -567,7 +567,7 @@ function cleanRental(b) {
 async function handleAdmin(req, res, url) {
   const given = Buffer.from(String(req.headers['x-fee-password'] || ''));
   const want = Buffer.from(FEE_PASSWORD);
-  if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '合計密碼錯誤' });
+  if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) return send(res, 403, { error: '後台密碼錯誤' });
   const p = url.pathname.slice('/api/admin'.length);
   const m = p.match(/^\/(stations|rentals)(?:\/(\d+))?$/);
 

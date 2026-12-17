@@ -20,9 +20,7 @@
   <div class="menu-wrap">
     <button id="menuBtn" class="menu-btn" aria-label="更多" aria-haspopup="true" aria-expanded="false">☰</button>
     <div id="menu" class="menu" role="menu" hidden>
-      <button role="menuitem" data-tab="monthly">月租名單</button>
-      <button role="menuitem" data-tab="fees">合計 🔒</button>
-      <button role="menuitem" type="button" onclick="location.href='/admin.html'">後台管理（月租紀錄）🔒</button>
+      <button role="menuitem" data-tab="admin">後台管理 🔒</button>
       <div class="menu-label">切換場地</div>
       <div id="lotMenu" role="group" aria-label="切換場地"></div>
     </div>
@@ -162,6 +160,15 @@
   </div>
   <ul id="evList" class="events"></ul>
 </section>
+
+<!-- 後台：合計、月租名單、場站月租紀錄共用一組後台密碼 -->
+<nav class="admin-nav" id="adminNav" hidden aria-label="後台">
+  <span class="admin-nav-title">🗂 後台</span>
+  <button type="button" class="btn sm" data-admin="fees">合計</button>
+  <button type="button" class="btn sm" data-admin="monthly">月租名單</button>
+  <a class="btn sm" href="/admin.html">場站月租紀錄</a>
+  <button type="button" class="btn link" id="adminLock">🔒 登出後台</button>
+</nav>
 
 <!-- 月租名單 -->
 <section id="tab-monthly" class="panel" hidden>
@@ -348,7 +355,7 @@
       </table>
     </div>
   </div>
-  <button class="btn link" id="feeLock">🔒 鎖上合計</button>
+  <button class="btn link" id="feeLock">🔒 登出後台</button>
 </section>
 
 <div class="card row" id="exitDone" role="status" hidden><span id="exitDoneText"></span> <button type="button" class="btn sm" id="exitUndo">復原</button></div>
@@ -393,7 +400,7 @@
 <dialog id="loginDlg" class="repeat-dlg">
   <form id="loginForm">
     <div class="repeat-title" style="color:var(--text)">🔑 網站密碼</div>
-    <p class="small">請輸入進網站用的密碼（不是合計密碼）</p>
+    <p class="small">請輸入進網站用的密碼（不是後台密碼）</p>
     <input id="loginPw" type="password" autocomplete="current-password" class="plate-input manual">
     <p id="loginErr" class="err small"></p>
     <div class="actions two">
@@ -405,12 +412,12 @@
 
 <dialog id="feeDlg" class="repeat-dlg">
   <form id="feeForm">
-    <div class="repeat-title" style="color:var(--text)">🔒 合計</div>
-    <p class="small">請輸入合計密碼（不是進網站的密碼）</p>
+    <div class="repeat-title" style="color:var(--text)">🔒 後台管理</div>
+    <p class="small">請輸入後台密碼（不是進網站的密碼）。合計、月租名單、場站月租紀錄都用這一組。</p>
     <input id="feePw" type="password" inputmode="numeric" autocomplete="off" class="plate-input manual">
     <p id="feeErr" class="err small"></p>
     <div class="actions two">
-      <button class="btn big primary" type="submit">打開</button>
+      <button class="btn big primary" type="submit">進入後台</button>
       <button class="btn big" type="button" id="feeCancel">取消</button>
     </div>
   </form>
