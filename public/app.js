@@ -39,18 +39,81 @@ function updateDateLabels() {
     const [f, t] = btn.dataset.dates.split(',').map((id) => $('#' + id).value);
     const text = !f && !t ? '全部日期' : f === t || !t ? md(f) : !f ? `～${md(t)}` : `${md(f)}～${md(t)}`;
     btn.innerHTML = `${CAL_SVG}<span>${text}</span>`;
+    markPresets(btn, f, t);
   });
   $$('.datebtn.single').forEach((lab) => {
     const v = $('input', lab).value;
     $('.dlabel', lab).innerHTML = `${CAL_SVG}<span>${v ? md(v) : '選日期'}</span>`;
   });
 }
+// 快速區間按鈕（今天／昨天／近 7 天…）：目前選的那個加框；自選日期時框在日期按鈕上
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function presetDates(kind) {
+  const t = new Date();
+  const d = (n) => { const x = new Date(t); x.setDate(x.getDate() + n); return ymd(x); };
+  return {
+    today: [d(0), d(0)], yesterday: [d(-1), d(-1)], '7d': [d(-6), d(0)],
+    month: [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), d(0)], all: ['', ''],
+  }[kind];
+}
+function markPresets(btn, f, t) {
+  let hit = false;
+  $$('[data-range],[data-frange]', btn.parentElement).forEach((b) => {
+    const p = presetDates(b.dataset.range || b.dataset.frange);
+    const on = !hit && !!p && p[0] === f && p[1] === t;
+    if (on) hit = true;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-pressed', on);
+  });
+  btn.classList.toggle('sel', !hit);
+}
+
+// ---------- 起迄日曆：同一個日曆先點開始日、再點結束日 ----------
 let dateTarget = null;
+let cal = { f: '', t: '', y: 0, m: 0 }; // 選到的起迄、正在看的年月
 $$('.datebtn[data-dates]').forEach((btn) => btn.addEventListener('click', () => {
   dateTarget = btn.dataset.dates.split(',').map((id) => $('#' + id));
-  $('#dlgFrom').value = dateTarget[0].value;
-  $('#dlgTo').value = dateTarget[1].value;
+  const [f, t] = dateTarget.map((el) => el.value);
+  const base = new Date((t || f || ymd(new Date())) + 'T00:00:00');
+  cal = { f, t, y: base.getFullYear(), m: base.getMonth() };
+  renderCal();
   $('#dateDlg').showModal();
+}));
+function renderCal() {
+  const { y, m, f, t } = cal;
+  $('#calMonth').textContent = `${y} 年 ${m + 1} 月`;
+  const first = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const today = ymd(new Date());
+  const end = t || f;
+  let html = '日一二三四五六'.split('').map((w) => `<div class="cal-w">${w}</div>`).join('');
+  html += '<div></div>'.repeat(first);
+  for (let i = 1; i <= days; i++) {
+    const d = ymd(new Date(y, m, i));
+    const cls = ['cal-d'];
+    if (d === today) cls.push('today');
+    if (f && d >= f && d <= end) cls.push('in');
+    if (d === f) cls.push('start');
+    if (d === end) cls.push('end');
+    html += `<button type="button" class="${cls.join(' ')}" data-d="${d}">${i}</button>`;
+  }
+  $('#calGrid').innerHTML = html;
+  $('#calPick').textContent = !f ? '全部日期（點日期開始選）'
+    : !t ? `開始 ${md(f)}，再點結束日（只看一天就直接按完成）`
+    : f === t ? `${md(f)}（1 天）` : `${md(f)} ～ ${md(t)}（${Math.round((new Date(t) - new Date(f)) / 864e5) + 1} 天）`;
+}
+$('#calGrid').addEventListener('click', (e) => {
+  const d = e.target.closest('[data-d]')?.dataset.d;
+  if (!d) return;
+  if (!cal.f || cal.t) cal = { ...cal, f: d, t: '' }; // 第一下：開始日
+  else if (d < cal.f) cal = { ...cal, f: d, t: cal.f }; // 第二下點在前面：自動對調
+  else cal = { ...cal, t: d };
+  renderCal();
+});
+$$('[data-calnav]').forEach((b) => b.addEventListener('click', () => {
+  const x = new Date(cal.y, cal.m + Number(b.dataset.calnav), 1);
+  cal = { ...cal, y: x.getFullYear(), m: x.getMonth() };
+  renderCal();
 }));
 function applyDates(f, t) {
   if (f && !t) t = f;
@@ -61,7 +124,7 @@ function applyDates(f, t) {
   dateTarget[0].dispatchEvent(new Event('change'));
   updateDateLabels();
 }
-$('#dateForm').addEventListener('submit', () => applyDates($('#dlgFrom').value, $('#dlgTo').value));
+$('#dateForm').addEventListener('submit', () => applyDates(cal.f, cal.t));
 $('#dlgClear').addEventListener('click', () => { applyDates('', ''); $('#dateDlg').close(); });
 $('#dlgCancel').addEventListener('click', () => $('#dateDlg').close());
 $('#dateDlg').addEventListener('click', (e) => { if (e.target.id === 'dateDlg') $('#dateDlg').close(); });

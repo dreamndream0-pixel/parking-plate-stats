@@ -361,8 +361,13 @@
 <dialog id="dateDlg" class="repeat-dlg date-dlg">
   <form id="dateForm" method="dialog">
     <div class="repeat-title" style="color:var(--text)">選擇日期</div>
-    <label class="dfield">開始<input type="date" id="dlgFrom"></label>
-    <label class="dfield">結束<input type="date" id="dlgTo"></label>
+    <div class="cal-head">
+      <button class="btn sm" type="button" data-calnav="-1" aria-label="上個月">‹</button>
+      <b id="calMonth"></b>
+      <button class="btn sm" type="button" data-calnav="1" aria-label="下個月">›</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="cal-pick" id="calPick"></div>
     <div class="actions three">
       <button class="btn" type="button" id="dlgClear">清除</button>
       <button class="btn" type="button" id="dlgCancel">取消</button>
