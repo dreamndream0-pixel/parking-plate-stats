@@ -10,7 +10,8 @@
   .paypage { max-width: 760px; margin: 0 auto; padding: 12px; }
   .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .topbar a { color: inherit; }
-  .clock { font: 700 20px ui-monospace, Consolas, monospace; }
+  .clock { font: 700 20px ui-monospace, Consolas, monospace; user-select: none; -webkit-user-select: none; cursor: default; touch-action: manipulation; }
+  .staff[hidden] { display: none; }
   .paypage input.pay-input { width: 100%; box-sizing: border-box; font: 700 40px ui-monospace, Consolas, monospace; letter-spacing: 6px; text-align: center; padding: 10px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
   .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   .keypad button { font: 700 30px system-ui, sans-serif; padding: 16px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; touch-action: manipulation; }
@@ -83,7 +84,7 @@
 
     <p class="hint" id="payRates"></p>
 
-    <details class="card staff">
+    <details class="card staff" id="staff" hidden>
       <summary>櫃檯用：今天收款 <span id="payN">0</span> 筆・現金合計 <b id="payTotal">$0</b>・場內 <span id="payCount">0</span> 台</summary>
       <div class="table-wrap"><table>
         <thead><tr><th>出場</th><th>車牌</th><th>停車</th><th>金額</th><th></th></tr></thead>

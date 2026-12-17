@@ -63,6 +63,18 @@ const api = (path, opts) => request(`${path}${path.includes('?') ? '&' : '?'}lot
 const tickClock = () => { const d = new Date(); $('#clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 tickClock();
 setInterval(tickClock, 1000);
+// 櫃檯用（今天收款、作廢）平常藏起來：3 秒內連點右上角時鐘 5 下打開／關起來
+let clockTaps = [];
+$('#clock').addEventListener('click', () => {
+  const now = Date.now();
+  clockTaps = [...clockTaps.filter((t) => now - t < 3000), now];
+  if (clockTaps.length < 5) return;
+  clockTaps = [];
+  const box = $('#staff');
+  box.hidden = !box.hidden;
+  box.open = !box.hidden;
+  if (!box.hidden) box.scrollIntoView({ behavior: 'smooth' });
+});
 
 // ---------- 繳費 ----------
 const MIN_DIGITS = 3; // 至少打幾個數字才列出車（不讓客人看到全部的車）
