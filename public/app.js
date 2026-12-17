@@ -88,18 +88,50 @@ async function api(path, opts = {}) {
   }
 }
 async function request(path, opts = {}) {
+  const sent = password;
   const res = await fetch(path, {
     ...opts,
-    headers: { 'Content-Type': 'application/json', 'X-App-Password': password, ...(opts.headers || {}) },
+    headers: { 'Content-Type': 'application/json', 'X-App-Password': sent, ...(opts.headers || {}) },
   });
   if (res.status === 401) {
-    password = prompt('請輸入密碼') || '';
-    store.set('pw', password);
-    if (password) return request(path, opts);
+    // 密碼在等回應時已經改過（別的請求問過了）就直接用新的重試；否則問一次
+    if (password === sent) await askLogin(sent ? '網站密碼錯誤，請再輸入一次' : '');
+    if (password && password !== sent) return request(path, opts);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `錯誤 ${res.status}`), { status: res.status });
   return data;
+}
+// 網站密碼（進網站用，不是合計密碼）：同時好幾個請求被擋時共用同一個輸入框，只問一次
+let loginAsk = null;
+function askLogin(error = '') {
+  if (loginAsk) return loginAsk;
+  const dlg = $('#loginDlg');
+  $('#loginPw').value = '';
+  $('#loginErr').textContent = error;
+  dlg.showModal();
+  setTimeout(() => $('#loginPw').focus(), 50);
+  loginAsk = new Promise((resolve) => {
+    const done = () => {
+      $('#loginForm').onsubmit = null;
+      $('#loginCancel').onclick = null;
+      dlg.oncancel = null;
+      dlg.close();
+      loginAsk = null;
+      resolve();
+    };
+    $('#loginForm').onsubmit = (ev) => {
+      ev.preventDefault();
+      const pw = $('#loginPw').value.trim();
+      if (!pw) return;
+      password = pw;
+      store.set('pw', pw);
+      done();
+    };
+    $('#loginCancel').onclick = done;
+    dlg.oncancel = (ev) => { ev.preventDefault(); done(); };
+  });
+  return loginAsk;
 }
 const photoUrl = (p) => `/photos/${p}${password ? `?k=${encodeURIComponent(password)}` : ''}`;
 

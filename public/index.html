@@ -381,10 +381,23 @@
   </form>
 </dialog>
 
+<dialog id="loginDlg" class="repeat-dlg">
+  <form id="loginForm">
+    <div class="repeat-title" style="color:var(--text)">🔑 網站密碼</div>
+    <p class="small">請輸入進網站用的密碼（不是合計密碼）</p>
+    <input id="loginPw" type="password" autocomplete="current-password" class="plate-input manual">
+    <p id="loginErr" class="err small"></p>
+    <div class="actions two">
+      <button class="btn big primary" type="submit">確定</button>
+      <button class="btn big" type="button" id="loginCancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="feeDlg" class="repeat-dlg">
   <form id="feeForm">
     <div class="repeat-title" style="color:var(--text)">🔒 合計</div>
-    <p class="small">請輸入合計密碼</p>
+    <p class="small">請輸入合計密碼（不是進網站的密碼）</p>
     <input id="feePw" type="password" inputmode="numeric" autocomplete="off" class="plate-input manual">
     <p id="feeErr" class="err small"></p>
     <div class="actions two">
