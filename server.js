@@ -120,7 +120,11 @@ async function handleApi(req, res, url) {
     }
   }
 
-  if (!authorized(req, url) && url.pathname !== '/api/config') return send(res, 401, { error: '密碼錯誤' });
+  // 繳費機給客人用，不用密碼：只開放「用數字查車（至少 3 碼）、看查到的車的進場照片、繳費」；
+  // 場內全部的車、今天收款、作廢還是要網站密碼
+  const kiosk = ['/api/pay/info', '/api/pay/search', '/api/pay/photo'].includes(url.pathname)
+    || (url.pathname === '/api/pay' && req.method === 'POST');
+  if (!authorized(req, url) && url.pathname !== '/api/config' && !kiosk) return send(res, 401, { error: '密碼錯誤' });
 
   // 前端設定
   if (url.pathname === '/api/config') return send(res, 200, { needPassword: !!PASSWORD, mock: MOCK, lots: LOTS });
@@ -319,13 +323,37 @@ async function handleApi(req, res, url) {
         .map((s) => quote(s, opts, now, monthly(s.plate)))
         .filter(Boolean);
     };
+    const rates = { rate: opts.rate, freeMin: opts.freeMin, holidayRate: opts.holidayRate ?? null, capWeekday: opts.capWeekday, capHoliday: opts.capHoliday };
+    // 客人用（不用密碼）：場地名稱和費率
+    if (url.pathname === '/api/pay/info' && req.method === 'GET') {
+      return send(res, 200, { name: lot.name, rates, now: new Date().toISOString() });
+    }
+    // 客人用：車牌數字查車，只回這幾台（不給照片檔名、不給月租人名）
+    if (url.pathname === '/api/pay/search' && req.method === 'GET') {
+      const digits = String(url.searchParams.get('digits') || '').replace(/\D/g, '');
+      if (digits.length < 3 || digits.length > 8) return send(res, 400, { error: '請輸入 3～8 個數字' });
+      const now = Date.now();
+      const cars = (await insideNow(now))
+        .filter((c) => c.plate.replace(/\D/g, '').includes(digits))
+        .sort((a, b) => b.entry_time.localeCompare(a.entry_time))
+        .slice(0, 12)
+        .map(({ entry_photo, monthly, ...c }) => ({ ...c, monthly: monthly ? '月租' : '', photo: !!entry_photo }));
+      return send(res, 200, { now: new Date(now).toISOString(), cars });
+    }
+    // 客人用：查到的車（還在場內）的進場照片
+    if (url.pathname === '/api/pay/photo' && req.method === 'GET') {
+      const s = pairSessions(await allEvents()).find((x) => x.status === 'inside' && x.plate === url.searchParams.get('plate') && x.entry_time === url.searchParams.get('entry'));
+      const img = s?.entry_photo ? await rootStore.getPhoto(s.entry_photo) : null;
+      if (!img) return send(res, 404, { error: '沒有照片' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=600' });
+      return res.end(img);
+    }
     if (url.pathname === '/api/pay' && req.method === 'GET') {
       const now = Date.now();
       const cars = (await insideNow(now)).sort((a, b) => b.entry_time.localeCompare(a.entry_time));
       const payments = await store.listPayments(url.searchParams.get('from'), url.searchParams.get('to'));
       return send(res, 200, {
-        now: new Date(now).toISOString(), cars, payments,
-        rates: { rate: opts.rate, freeMin: opts.freeMin, holidayRate: opts.holidayRate ?? null, capWeekday: opts.capWeekday, capHoliday: opts.capHoliday },
+        now: new Date(now).toISOString(), cars, payments, rates,
       });
     }
     if (url.pathname === '/api/pay' && req.method === 'POST') {

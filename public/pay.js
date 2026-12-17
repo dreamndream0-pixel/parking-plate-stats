@@ -25,7 +25,6 @@ const money = (n) => `$${Number(n).toLocaleString('zh-TW')}`;
 
 // ---------- 網站密碼（和停車統計共用；同時多個請求被擋只問一次） ----------
 let password = store.get('pw', '');
-const photoUrl = (p) => `/photos/${p}${password ? `?k=${encodeURIComponent(password)}` : ''}`;
 let loginAsk = null;
 function askLogin(error = '') {
   if (loginAsk) return loginAsk;
@@ -73,58 +72,62 @@ $('#clock').addEventListener('click', () => {
   const box = $('#staff');
   box.hidden = !box.hidden;
   box.open = !box.hidden;
-  if (!box.hidden) box.scrollIntoView({ behavior: 'smooth' });
+  if (!box.hidden) { box.scrollIntoView({ behavior: 'smooth' }); loadStaff(); }
 });
 
-// ---------- 繳費 ----------
-const MIN_DIGITS = 3; // 至少打幾個數字才列出車（不讓客人看到全部的車）
-let payData = null; // 伺服器回來的場內車、今日收款
-let paySel = null; // 選到的車 { plate, entry_time }
+// ---------- 繳費（客人用，不用密碼） ----------
+const MIN_DIGITS = 3; // 至少打幾個數字才查（不讓客人看到全部的車）
+let rates = null; // 費率
+let found = null; // 查到的車 { digits, cars }
+let paySel = null; // 選到的車：按下車牌那一刻的費用快照（計時暫停）
 let payBusy = false;
 let digits = '';
+let searched = ''; // 已按確認送出的數字
+let tooShort = false;
 const onlyDigits = (s) => String(s).replace(/\D/g, '');
-function payToday() {
-  const d = localDate(new Date());
-  return new URLSearchParams({ from: dayStartIso(d), to: dayEndIso(d), tzo: String(-new Date().getTimezoneOffset()) });
-}
-function loadPay() {
-  // 每 30 秒重算一次，金額跟著時間走
-  setInterval(() => { if (!payBusy) refreshPay(); }, 30e3);
-  return refreshPay();
-}
-async function refreshPay() {
-  try {
-    payData = await api(`/api/pay?${payToday()}`);
-    $('#payErr').textContent = '';
-    renderPay();
-  } catch (e) { $('#payErr').textContent = e.message; }
-}
-// 選到的車：按下車牌那一刻的費用快照（計時暫停），之後每 30 秒的重算不影響它
 const selCar = () => paySel;
 const HOLD_MIN = 10; // 選了車沒繳費，10 分鐘後自動取消（伺服器最多保留 15 分鐘）
 let holdTimer = null;
+const carPhoto = (c) => `/api/pay/photo?${new URLSearchParams({ lot, plate: c.plate, entry: c.entry_time })}`;
 // 共停多少時間：天、時、分都寫出來
 const fmtDurFull = (min) => {
   const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
   return [d && `${d} 天`, (d || h) && `${h} 小時`, `${m} 分`].filter(Boolean).join(' ');
 };
 
-// 數字鍵
-// 打數字時不搜尋，按「確認」才送出（searched＝已送出的數字）
-let searched = '';
-let tooShort = false;
+function loadPay() {
+  setInterval(loadRates, 5 * 60e3);
+  return loadRates();
+}
+async function loadRates() {
+  try {
+    ({ rates } = await api('/api/pay/info'));
+    $('#payErr').textContent = '';
+    renderPay();
+  } catch (e) { $('#payErr').textContent = e.message; }
+}
+const searchCars = (d) => api(`/api/pay/search?digits=${encodeURIComponent(d)}`);
+
+// 數字鍵：打數字時不查，按「確認」才送出
 function setDigits(v) {
   digits = onlyDigits(v).slice(0, 8);
   $('#payQ').value = digits;
   searched = '';
+  found = null;
   tooShort = false;
   clearSel();
   renderPay();
 }
 async function submitDigits() {
   if (digits.length < MIN_DIGITS) { tooShort = true; renderPay(); return; }
-  await refreshPay(); // 拿最新的場內車再找
-  searched = digits;
+  try {
+    const d = digits;
+    const r = await searchCars(d);
+    if (d !== digits) return; // 查的時候又改了數字
+    found = { digits: d, cars: r.cars };
+    searched = d;
+    $('#payErr').textContent = '';
+  } catch (e) { $('#payErr').textContent = e.message; }
   renderPay();
 }
 $('#keypad').addEventListener('click', (ev) => {
@@ -138,23 +141,22 @@ $('#payQ').addEventListener('input', () => setDigits($('#payQ').value));
 $('#payQ').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submitDigits(); } });
 
 function renderPay() {
-  if (!payData) return;
-  const r = payData.rates;
-  $('#payRates').textContent = `收費：每半小時 ${r.rate} 元${r.holidayRate != null ? `（假日 ${r.holidayRate} 元）` : ''}，前 ${r.freeMin} 分鐘免費`
-    + (r.capWeekday || r.capHoliday ? `，每日最高 平日 ${r.capWeekday || '不限'}／假日 ${r.capHoliday || '不限'} 元` : '') + '。';
-  $('#payCount').textContent = payData.cars.length;
+  if (rates) {
+    $('#payRates').textContent = `收費：每半小時 ${rates.rate} 元${rates.holidayRate != null ? `（假日 ${rates.holidayRate} 元）` : ''}，前 ${rates.freeMin} 分鐘免費`
+      + (rates.capWeekday || rates.capHoliday ? `，每日最高 平日 ${rates.capWeekday || '不限'}／假日 ${rates.capHoliday || '不限'} 元` : '') + '。';
+  }
   const c = selCar();
   $('#payPick').hidden = !!c;
   if (!c) {
-    if (!searched) {
+    if (!searched || !found) {
       $('#payList').innerHTML = tooShort
         ? `<p class="pay-hint err">請至少輸入 ${MIN_DIGITS} 個數字再按確認</p>`
         : `<p class="pay-hint">${digits ? '輸入完請按「確認」' : '請輸入車牌上的數字，再按「確認」'}</p>`;
     } else {
-      const list = payData.cars.filter((x) => onlyDigits(x.plate).includes(searched));
+      const list = found.cars;
       $('#payList').innerHTML = list.length
         ? `<p class="pay-hint">請點選您的車（${list.length} 台）</p><div class="pay-grid">${list.map((x) => `<button type="button" class="pay-photo" data-plate="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">
-            ${x.entry_photo ? `<img src="${esc(photoUrl(x.entry_photo))}" alt="${esc(x.plate)} 的進場照片" loading="lazy">` : '<div class="nophoto">沒有照片</div>'}
+            ${x.photo ? `<img src="${esc(carPhoto(x))}" alt="${esc(x.plate)} 的進場照片" loading="lazy">` : '<div class="nophoto">沒有照片</div>'}
             <span class="pc-plate">${esc(x.plate)}</span>
             <span class="small">進場 ${esc(fmtTime(x.entry_time).slice(0, 11))}</span>
           </button>`).join('')}</div>`
@@ -162,22 +164,12 @@ function renderPay() {
     }
   }
   renderPaySel();
-  const ok = payData.payments.filter((p) => !p.voided);
-  $('#payTotal').textContent = money(ok.reduce((s, p) => s + p.fee, 0));
-  $('#payN').textContent = ok.length;
-  $('#payHist').innerHTML = payData.payments.map((p) => `<tr class="${p.voided ? 'voided' : ''}">
-      <td>${esc(fmtTime(p.exit_time).slice(6, 11))}</td>
-      <td><b>${esc(p.plate)}</b>${p.monthly ? '<div class="small">月租</div>' : ''}</td>
-      <td>${esc(fmtDur(p.minutes))}</td>
-      <td>${money(p.fee)}${p.voided ? '<div class="small">已作廢</div>' : p.fee ? `<div class="small">收 ${money(p.cash)} 找 ${money(p.change_amt)}</div>` : ''}</td>
-      <td>${p.voided ? '' : `<button type="button" class="btn sm link" data-void="${p.id}">作廢</button>`}</td>
-    </tr>`).join('') || '<tr><td colspan="5" class="small">今天還沒有收款</td></tr>';
 }
 function renderPaySel() {
   const c = selCar();
   $('#paySel').hidden = !c;
-  if (!c) { paySel = null; return; }
-  $('#psPhoto').innerHTML = c.entry_photo ? `<img src="${esc(photoUrl(c.entry_photo))}" alt="${esc(c.plate)} 的進場照片">` : '<div class="nophoto">沒有照片</div>';
+  if (!c) return;
+  $('#psPhoto').innerHTML = c.photo ? `<img src="${esc(carPhoto(c))}" alt="${esc(c.plate)} 的進場照片">` : '<div class="nophoto">沒有照片</div>';
   $('#psPlate').textContent = c.plate;
   $('#psAt').textContent = fmtTime(c.at);
   $('#psEntry').textContent = fmtTime(c.entry_time);
@@ -203,10 +195,11 @@ $('#payList').addEventListener('click', async (ev) => {
   const plate = b.dataset.plate, entry = b.dataset.entry;
   b.disabled = true;
   try {
-    payData = await api(`/api/pay?${payToday()}`);
-    const c = payData.cars.find((x) => x.plate === plate && x.entry_time === entry);
+    const r = await searchCars(searched);
+    found = { digits: searched, cars: r.cars };
+    const c = r.cars.find((x) => x.plate === plate && x.entry_time === entry);
     if (!c) { alert('這台車已經出場，請重新輸入'); renderPay(); return; }
-    paySel = { ...c, at: payData.now };
+    paySel = { ...c, at: r.now };
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => { if (paySel && !payBusy) { clearSel(); renderPay(); } }, HOLD_MIN * 60e3);
     renderPay();
@@ -221,29 +214,50 @@ $('#psPay').addEventListener('click', async () => {
   updatePayBtn();
   try {
     await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, at: c.at }) });
-    // 繳完直接回到輸入畫面，上面不顯示完成訊息
+    // 繳完直接回到輸入畫面
     clearSel();
-    digits = '';
-    searched = '';
-    $('#payQ').value = '';
-    await refreshPay();
+    setDigits('');
+    if (!$('#staff').hidden) loadStaff();
   } catch (e) {
     alert(e.message);
     clearSel();
-    await refreshPay();
+    renderPay();
   } finally {
     payBusy = false;
     updatePayBtn();
   }
 });
+
+// ---------- 櫃檯用（要網站密碼）：今天收款、場內台數、作廢 ----------
+let staffData = null;
+function payToday() {
+  const d = localDate(new Date());
+  return new URLSearchParams({ from: dayStartIso(d), to: dayEndIso(d), tzo: String(-new Date().getTimezoneOffset()) });
+}
+async function loadStaff() {
+  try {
+    staffData = await api(`/api/pay?${payToday()}`);
+  } catch (e) { $('#payHist').innerHTML = `<tr><td colspan="5" class="err small">${esc(e.message)}</td></tr>`; return; }
+  const ok = staffData.payments.filter((p) => !p.voided);
+  $('#payCount').textContent = staffData.cars.length;
+  $('#payTotal').textContent = money(ok.reduce((s, p) => s + p.fee, 0));
+  $('#payN').textContent = ok.length;
+  $('#payHist').innerHTML = staffData.payments.map((p) => `<tr class="${p.voided ? 'voided' : ''}">
+      <td>${esc(fmtTime(p.exit_time).slice(6, 11))}</td>
+      <td><b>${esc(p.plate)}</b>${p.monthly ? '<div class="small">月租</div>' : ''}</td>
+      <td>${esc(fmtDur(p.minutes))}</td>
+      <td>${money(p.fee)}${p.voided ? '<div class="small">已作廢</div>' : ''}</td>
+      <td>${p.voided ? '' : `<button type="button" class="btn sm link" data-void="${p.id}">作廢</button>`}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="small">今天還沒有收款</td></tr>';
+}
 $('#payHist').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-void]');
   if (!b) return;
-  const p = payData.payments.find((x) => x.id === Number(b.dataset.void));
+  const p = staffData?.payments.find((x) => x.id === Number(b.dataset.void));
   if (!p || !confirm(`作廢 ${p.plate} 這筆 ${money(p.fee)} 的收款？\n作廢後這台車會回到「場內」，收款紀錄會留著標示「已作廢」。`)) return;
   try {
     await api('/api/pay/void', { method: 'POST', body: JSON.stringify({ id: p.id }) });
-    await refreshPay();
+    loadStaff();
   } catch (e) { alert(e.message); }
 });
 
