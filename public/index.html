@@ -15,12 +15,12 @@
 
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="upload" aria-selected="true">拍照上傳</button>
-  <button role="tab" data-tab="pay" class="pay-only" hidden>💵 繳費機</button>
   <button role="tab" data-tab="stats">統計</button>
   <button role="tab" data-tab="events">照片紀錄</button>
   <div class="menu-wrap">
     <button id="menuBtn" class="menu-btn" aria-label="更多" aria-haspopup="true" aria-expanded="false">☰</button>
     <div id="menu" class="menu" role="menu" hidden>
+      <button role="menuitem" type="button" id="payLink" class="pay-only" hidden>💵 繳費機（櫃檯收費頁）</button>
       <button role="menuitem" data-tab="admin">後台管理 🔒</button>
       <div class="menu-label">切換場地</div>
       <div id="lotMenu" role="group" aria-label="切換場地"></div>
@@ -170,54 +170,6 @@
   <a class="btn sm" href="/admin.html">場站月租紀錄</a>
   <button type="button" class="btn link" id="adminLock">🔒 登出後台</button>
 </nav>
-
-<!-- 繳費機：櫃檯查車、算到現在的費用、收現金後記出場 -->
-<section id="tab-pay" class="panel" hidden>
-  <div class="card">
-    <div class="label">💵 繳費機・場內 <span id="payCount">0</span> 台</div>
-    <input type="search" id="payQ" class="plate-input manual" placeholder="輸入車牌（打幾個字就好）" autocomplete="off" autocapitalize="characters" aria-label="輸入車牌">
-    <div id="payDone" class="pay-done" hidden></div>
-    <p id="payErr" class="err small"></p>
-    <div id="payList" class="pay-list"></div>
-    <p class="hint" id="payRates"></p>
-  </div>
-
-  <div class="card pay-sel" id="paySel" hidden>
-    <div class="ps-top">
-      <div id="psPhoto" class="ps-photo"></div>
-      <div>
-        <div class="ps-plate" id="psPlate"></div>
-        <div class="small">進場 <span id="psEntry"></span></div>
-        <div class="small">停車 <span id="psDur"></span>（算到現在）</div>
-      </div>
-    </div>
-    <div class="ps-fee-row"><span>應收</span><b id="psFee" class="ps-fee"></b></div>
-    <div class="small" id="psNote"></div>
-    <div id="psCashRow">
-      <label class="ps-cash">收到現金 <input type="number" id="psCash" class="num wide" min="0" step="1" inputmode="numeric" placeholder="金額"> 元</label>
-      <div class="row" id="psQuick">
-        <button type="button" class="btn sm" data-cash="exact">剛好</button>
-        <button type="button" class="btn sm" data-cash="100">$100</button>
-        <button type="button" class="btn sm" data-cash="500">$500</button>
-        <button type="button" class="btn sm" data-cash="1000">$1000</button>
-      </div>
-      <div id="psChange" class="ps-change"></div>
-    </div>
-    <div class="actions two" style="margin-top:12px">
-      <button type="button" class="btn big primary" id="psPay" disabled>✅ 收現金，記出場</button>
-      <button type="button" class="btn big" id="psCancel">取消</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="label">今天收款 <span id="payN">0</span> 筆・現金合計 <b id="payTotal">$0</b></div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>出場</th><th>車牌</th><th>停車</th><th>金額</th><th></th></tr></thead>
-      <tbody id="payHist"></tbody>
-    </table></div>
-    <p class="hint">收錯了按「作廢」：車子會回到場內，紀錄留著標「已作廢」，不算進合計。</p>
-  </div>
-</section>
 
 <!-- 月租名單 -->
 <section id="tab-monthly" class="panel" hidden>

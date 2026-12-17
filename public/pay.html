@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>繳費機</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .paypage { max-width: 760px; margin: 0 auto; padding: 12px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .topbar a { color: inherit; }
+  .clock { font: 700 20px ui-monospace, Consolas, monospace; }
+  .paypage input.pay-input { width: 100%; box-sizing: border-box; font: 700 40px ui-monospace, Consolas, monospace; letter-spacing: 6px; text-align: center; padding: 10px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .keypad button { font: 700 30px system-ui, sans-serif; padding: 16px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; touch-action: manipulation; }
+  .keypad button:active { background: var(--bg); }
+  .keypad .fn { font-size: 18px; color: var(--muted); }
+  .pay-hint { text-align: center; font-size: 18px; color: var(--muted); margin: 14px 0 6px; }
+  .pay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .pay-photo { display: grid; gap: 4px; padding: 8px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+  .pay-photo:hover, .pay-photo:focus-visible { border-color: var(--accent); }
+  .pay-photo img, .pay-photo .nophoto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--line); display: grid; place-items: center; color: var(--muted); font-size: 14px; }
+  .staff summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top topbar">
+  <h1 id="payTitle">💵 繳費機</h1>
+  <span class="clock" id="clock"></span>
+</header>
+
+<main class="paypage">
+  <div class="card" id="payLotCard" hidden>
+    <div class="label">請選擇場地</div>
+    <div id="payLots" class="row"></div>
+  </div>
+
+  <div id="payMain" hidden>
+    <div id="payDone" class="pay-done" hidden></div>
+    <p id="payErr" class="err small"></p>
+
+    <!-- 選到車：顯示金額、收現金 -->
+    <div class="card pay-sel" id="paySel" hidden>
+      <div class="ps-top">
+        <div id="psPhoto" class="ps-photo"></div>
+        <div>
+          <div class="ps-plate" id="psPlate"></div>
+          <div class="small">進場 <span id="psEntry"></span></div>
+          <div class="small">停車 <span id="psDur"></span>（算到現在）</div>
+        </div>
+      </div>
+      <div class="ps-fee-row"><span>應繳</span><b id="psFee" class="ps-fee"></b></div>
+      <div class="small" id="psNote"></div>
+      <div id="psCashRow">
+        <label class="ps-cash">收到現金 <input type="number" id="psCash" class="num wide" min="0" step="1" inputmode="numeric" placeholder="金額"> 元</label>
+        <div class="row" id="psQuick">
+          <button type="button" class="btn sm" data-cash="exact">剛好</button>
+          <button type="button" class="btn sm" data-cash="100">$100</button>
+          <button type="button" class="btn sm" data-cash="500">$500</button>
+          <button type="button" class="btn sm" data-cash="1000">$1000</button>
+        </div>
+        <div id="psChange" class="ps-change"></div>
+      </div>
+      <div class="actions two" style="margin-top:12px">
+        <button type="button" class="btn big primary" id="psPay" disabled>✅ 付現金</button>
+        <button type="button" class="btn big" id="psCancel">不是這台，重選</button>
+      </div>
+    </div>
+
+    <!-- 輸入車牌數字 → 選自己的車 -->
+    <div class="card" id="payPick">
+      <div class="label">請輸入車牌上的數字</div>
+      <input type="text" id="payQ" class="pay-input" inputmode="numeric" autocomplete="off" placeholder="例如 1234" aria-label="車牌上的數字">
+      <div class="keypad" id="keypad">
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+        <button type="button" data-k="clear" class="fn">清除</button><button type="button" data-k="0">0</button><button type="button" data-k="back" class="fn">⌫ 刪除</button>
+      </div>
+      <div id="payList"></div>
+    </div>
+
+    <p class="hint" id="payRates"></p>
+
+    <details class="card staff">
+      <summary>櫃檯用：今天收款 <span id="payN">0</span> 筆・現金合計 <b id="payTotal">$0</b>・場內 <span id="payCount">0</span> 台</summary>
+      <div class="table-wrap"><table>
+        <thead><tr><th>出場</th><th>車牌</th><th>停車</th><th>金額</th><th></th></tr></thead>
+        <tbody id="payHist"></tbody>
+      </table></div>
+      <p class="hint">收錯了按「作廢」：車子會回到場內，紀錄留著標「已作廢」。費率在「後台管理 → 合計 → 費率設定」改。</p>
+      <p class="small"><a href="/">← 回停車統計</a></p>
+    </details>
+  </div>
+</main>
+
+<dialog id="loginDlg" class="repeat-dlg">
+  <form id="loginForm">
+    <div class="repeat-title" style="color:var(--text)">🔑 網站密碼</div>
+    <p class="small">請輸入進網站用的密碼（不是後台密碼）</p>
+    <input id="loginPw" type="password" autocomplete="current-password" class="plate-input manual">
+    <p id="loginErr" class="err small"></p>
+    <div class="actions two">
+      <button class="btn big primary" type="submit">確定</button>
+      <button class="btn big" type="button" id="loginCancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="pay.js"></script>
+</body>
+</html>

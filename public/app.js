@@ -232,7 +232,7 @@ async function showTab(name) {
   closeMenu();
   // 「後台管理」：先到上次看的後台頁（預設合計）
   if (name === 'admin') name = ADMIN_TABS.includes(store.get('adminTab')) ? store.get('adminTab') : 'fees';
-  if (name === 'pay' && !hasPay()) name = 'upload'; // 這個場地沒有繳費機
+  if (!$(`#tab-${name}`)) name = 'upload'; // 舊的分頁名稱（例如原本的繳費機分頁）
   const admin = ADMIN_TABS.includes(name);
   // 後台要先輸入後台密碼，取消就留在原本的分頁
   if (admin && !feePw && !(await askFeePw())) return;
@@ -249,7 +249,6 @@ async function showTab(name) {
   if (name === 'events') loadEvents();
   if (name === 'monthly') loadMonthly();
   if (name === 'fees') loadFees();
-  if (name === 'pay') loadPay();
 }
 $$('.tabs > button, #menu [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $$('#adminNav [data-admin]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.admin)));
@@ -1531,143 +1530,9 @@ let feeTimer;
 $('#feeLock').addEventListener('click', lockAdmin);
 $('#adminLock').addEventListener('click', lockAdmin);
 
-// ---------- 繳費機（有 pay 的場地）：櫃檯查車 → 算到現在的費用 → 收現金 → 記出場 ----------
+// 繳費機在另一個網頁（pay.html），這裡只放選單連結
 const hasPay = () => !!LOTS.find((l) => l.id === lot)?.pay;
-let payData = null; // 伺服器回來的場內車、今日收款
-let paySel = null; // 選到的車 { plate, entry_time }
-let payTick = null;
-let payBusy = false;
-function payToday() {
-  const d = localDate(new Date());
-  return new URLSearchParams({ from: dayStartIso(d), to: dayEndIso(d), tzo: String(-new Date().getTimezoneOffset()) });
-}
-async function loadPay() {
-  clearInterval(payTick);
-  if (!hasPay() || $('#tab-pay').hidden) return;
-  // 停在繳費機頁時每 30 秒重算一次，金額跟著時間走
-  payTick = setInterval(() => { if (!$('#tab-pay').hidden && !payBusy) refreshPay(); else if ($('#tab-pay').hidden) clearInterval(payTick); }, 30e3);
-  await refreshPay();
-}
-async function refreshPay() {
-  const my = lot;
-  try {
-    const r = await api(`/api/pay?${payToday()}`);
-    if (my !== lot) return;
-    payData = r;
-    $('#payErr').textContent = '';
-    renderPay();
-  } catch (e) { $('#payErr').textContent = e.message; }
-}
-const selCar = () => paySel && payData?.cars.find((c) => c.plate === paySel.plate && c.entry_time === paySel.entry_time);
-function renderPay() {
-  if (!payData) return;
-  const r = payData.rates;
-  $('#payRates').textContent = `每半小時 ${r.rate} 元${r.holidayRate != null ? `（假日 ${r.holidayRate} 元）` : ''}、前 ${r.freeMin} 分鐘免費`
-    + (r.capWeekday || r.capHoliday ? `、每日上限 平日 ${r.capWeekday || '不限'}／假日 ${r.capHoliday || '不限'}` : '')
-    + '。要改費率請到「後台管理 → 合計 → 費率設定」。';
-  const q = $('#payQ').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const list = payData.cars.filter((c) => !q || c.plate.replace(/[^A-Z0-9]/g, '').includes(q));
-  $('#payCount').textContent = payData.cars.length;
-  $('#payList').innerHTML = list.map((c) => `<button type="button" class="pay-car${paySel && c.plate === paySel.plate && c.entry_time === paySel.entry_time ? ' sel' : ''}" data-plate="${esc(c.plate)}" data-entry="${esc(c.entry_time)}">
-      <span class="pc-plate">${esc(c.plate)}</span>
-      <span class="small">進場 ${esc(fmtTime(c.entry_time).slice(0, 11))}・${esc(fmtDur(c.minutes))}</span>
-      <span class="pc-fee">${c.monthly ? '月租' : money(c.fee)}</span>
-    </button>`).join('') || `<p class="small">${q ? `場內沒有「${esc(q)}」的車。車牌可能拍錯，可以只打幾個字找找看，或到「照片紀錄」改車牌。` : '目前場內沒有車。'}</p>`;
-  renderPaySel();
-  const ok = payData.payments.filter((p) => !p.voided);
-  $('#payTotal').textContent = money(ok.reduce((s, p) => s + p.fee, 0));
-  $('#payN').textContent = ok.length;
-  $('#payHist').innerHTML = payData.payments.map((p) => `<tr class="${p.voided ? 'voided' : ''}">
-      <td>${esc(fmtTime(p.exit_time).slice(6, 11))}</td>
-      <td><b>${esc(p.plate)}</b>${p.monthly ? '<div class="small">月租</div>' : ''}</td>
-      <td>${esc(fmtDur(p.minutes))}</td>
-      <td>${money(p.fee)}${p.voided ? '<div class="small">已作廢</div>' : p.fee ? `<div class="small">收 ${money(p.cash)} 找 ${money(p.change_amt)}</div>` : ''}</td>
-      <td>${p.voided ? '' : `<button type="button" class="btn sm link" data-void="${p.id}">作廢</button>`}</td>
-    </tr>`).join('') || '<tr><td colspan="5" class="small">今天還沒有收款</td></tr>';
-}
-function renderPaySel() {
-  const c = selCar();
-  $('#paySel').hidden = !c;
-  if (!c) { paySel = null; return; }
-  $('#psPhoto').innerHTML = c.entry_photo ? `<img src="${esc(photoUrl(c.entry_photo))}" data-photo="${esc(c.entry_photo)}" alt="${esc(c.plate)} 的進場照片">` : '<div class="nophoto">沒有照片</div>';
-  $('#psPlate').textContent = c.plate;
-  $('#psEntry').textContent = fmtTime(c.entry_time);
-  $('#psDur').textContent = fmtDur(c.minutes);
-  $('#psFee').textContent = c.monthly ? '免費' : money(c.fee);
-  $('#psNote').textContent = c.monthly ? `月租車（${c.monthly}），不用收錢` : c.fee === 0 ? '還在免費時間內' : c.capped ? '已到每日上限' : '';
-  $('#psCashRow').hidden = c.fee === 0;
-  $$('#psQuick [data-cash]').forEach((b) => { b.hidden = b.dataset.cash !== 'exact' && Number(b.dataset.cash) < c.fee; });
-  updateChange();
-}
-function updateChange() {
-  const c = selCar();
-  if (!c) return;
-  const cash = Number($('#psCash').value);
-  const enough = c.fee === 0 || ($('#psCash').value !== '' && cash >= c.fee);
-  $('#psChange').textContent = c.fee === 0 ? '' : $('#psCash').value === '' ? '請輸入收到的現金' : cash < c.fee ? `還差 ${money(c.fee - cash)}` : `找零 ${money(cash - c.fee)}`;
-  $('#psChange').className = `ps-change${$('#psCash').value !== '' && cash < c.fee ? ' err' : ''}`;
-  $('#psPay').disabled = !enough || payBusy;
-  $('#psPay').textContent = c.fee === 0 ? '✅ 放行，記出場' : `✅ 收現金 ${money(c.fee)}，記出場`;
-}
-$('#payQ').addEventListener('input', () => {
-  renderPay();
-  // 只剩一台就直接選起來
-  const btns = $$('#payList [data-plate]');
-  if (btns.length === 1 && $('#payQ').value.length >= 3) btns[0].click();
-});
-$('#payList').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-plate]');
-  if (!b) return;
-  paySel = { plate: b.dataset.plate, entry_time: b.dataset.entry };
-  $('#psCash').value = '';
-  $('#payDone').hidden = true;
-  renderPay();
-  $('#paySel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
-$('#psCash').addEventListener('input', updateChange);
-$('#psQuick').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-cash]');
-  if (!b) return;
-  const c = selCar();
-  $('#psCash').value = b.dataset.cash === 'exact' ? c.fee : b.dataset.cash;
-  updateChange();
-});
-$('#psCancel').addEventListener('click', () => { paySel = null; renderPay(); });
-$('#psPay').addEventListener('click', async () => {
-  const c = selCar();
-  if (!c || payBusy) return;
-  payBusy = true;
-  updateChange();
-  try {
-    const cash = c.fee === 0 ? 0 : Number($('#psCash').value);
-    const r = await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, cash }) });
-    const p = r.payment;
-    $('#payDone').hidden = false;
-    $('#payDone').innerHTML = `✅ <b>${esc(p.plate)}</b> 已出場　${p.fee ? `收 ${money(p.cash)}，<b class="big-change">找零 ${money(p.change_amt)}</b>` : '免費放行'}`;
-    paySel = null;
-    $('#payQ').value = '';
-    $('#psCash').value = '';
-    await refreshPay();
-    $('#payQ').focus();
-  } catch (e) {
-    alert(e.message);
-    await refreshPay();
-  } finally {
-    payBusy = false;
-    updateChange();
-  }
-});
-$('#payHist').addEventListener('click', async (ev) => {
-  const b = ev.target.closest('[data-void]');
-  if (!b) return;
-  const p = payData.payments.find((x) => x.id === Number(b.dataset.void));
-  if (!p || !confirm(`作廢 ${p.plate} 這筆 ${money(p.fee)} 的收款？\n作廢後這台車會回到「場內」，收款紀錄會留著標示「已作廢」。`)) return;
-  try {
-    await api('/api/pay/void', { method: 'POST', body: JSON.stringify({ id: p.id }) });
-    $('#payDone').hidden = true;
-    await refreshPay();
-  } catch (e) { alert(e.message); }
-});
+$('#payLink').addEventListener('click', () => { location.href = `/pay.html?lot=${encodeURIComponent(lot)}`; });
 
 // ---------- 啟動 ----------
 function renderLots() {
@@ -1693,7 +1558,6 @@ function selectLot(id) {
   ['#sessIn', '#sessDone', '#sessBad', '#evList', '#chart', '#fBody', '#dBody', '#fDist', '#uChart', '#anomaly', '#fNote', '#eNote'].forEach((s) => { $(s).innerHTML = ''; });
   $('#fEst').hidden = true;
   $('#exitDone').hidden = true;
-  payData = null; paySel = null; $('#payQ').value = ''; $('#payDone').hidden = true; $('#paySel').hidden = true; $('#payList').innerHTML = ''; $('#payHist').innerHTML = '';
   exitLast = null;
   if ($('#exitDlg').open) $('#exitDlg').close();
   $$('.kpi .v, .earn .big, .split .money').forEach((el) => { el.textContent = '–'; });
