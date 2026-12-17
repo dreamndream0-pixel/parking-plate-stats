@@ -82,7 +82,6 @@ let payData = null; // 伺服器回來的場內車、今日收款
 let paySel = null; // 選到的車 { plate, entry_time }
 let payBusy = false;
 let digits = '';
-let resetTimer = null;
 const onlyDigits = (s) => String(s).replace(/\D/g, '');
 function payToday() {
   const d = localDate(new Date());
@@ -120,7 +119,6 @@ function setDigits(v) {
   searched = '';
   tooShort = false;
   clearSel();
-  $('#payDone').hidden = true;
   renderPay();
 }
 async function submitDigits() {
@@ -222,17 +220,13 @@ $('#psPay').addEventListener('click', async () => {
   payBusy = true;
   updatePayBtn();
   try {
-    const { payment: p } = await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, at: c.at }) });
+    await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, at: c.at }) });
+    // 繳完直接回到輸入畫面，上面不顯示完成訊息
     clearSel();
     digits = '';
     searched = '';
     $('#payQ').value = '';
-    $('#payDone').hidden = false;
-    $('#payDone').innerHTML = `✅ <b>${esc(p.plate)}</b> 繳費完成 ${p.fee ? money(p.fee) : '（免費）'}，可以出場<div class="small">共停 ${esc(fmtDurFull(p.minutes))}・謝謝光臨，一路順風</div>`;
     await refreshPay();
-    // 20 秒後清掉，換下一位客人
-    clearTimeout(resetTimer);
-    resetTimer = setTimeout(() => { $('#payDone').hidden = true; }, 20e3);
   } catch (e) {
     alert(e.message);
     clearSel();
