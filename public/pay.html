@@ -17,6 +17,9 @@
   .keypad button { font: 700 30px system-ui, sans-serif; padding: 16px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; touch-action: manipulation; }
   .keypad button:active { background: var(--bg); }
   .keypad .fn { font-size: 18px; color: var(--muted); }
+  .keypad .ok { grid-column: 1 / -1; background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-size: 26px; }
+  .keypad .ok:active { background: var(--accent); filter: brightness(.9); }
+  .pay-hint.err { color: var(--err); }
   .pay-hint { text-align: center; font-size: 18px; color: var(--muted); margin: 14px 0 6px; }
   .pay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .pay-photo { display: grid; gap: 4px; padding: 8px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
@@ -73,6 +76,7 @@
         <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
         <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
         <button type="button" data-k="clear" class="fn">清除</button><button type="button" data-k="0">0</button><button type="button" data-k="back" class="fn">⌫ 刪除</button>
+        <button type="button" data-k="ok" class="ok">確認</button>
       </div>
       <div id="payList"></div>
     </div>

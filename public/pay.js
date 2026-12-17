@@ -111,20 +111,33 @@ const fmtDurFull = (min) => {
 };
 
 // 數字鍵
+// 打數字時不搜尋，按「確認」才送出（searched＝已送出的數字）
+let searched = '';
+let tooShort = false;
 function setDigits(v) {
   digits = onlyDigits(v).slice(0, 8);
   $('#payQ').value = digits;
+  searched = '';
+  tooShort = false;
   clearSel();
   $('#payDone').hidden = true;
+  renderPay();
+}
+async function submitDigits() {
+  if (digits.length < MIN_DIGITS) { tooShort = true; renderPay(); return; }
+  await refreshPay(); // 拿最新的場內車再找
+  searched = digits;
   renderPay();
 }
 $('#keypad').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-k]');
   if (!b) return;
   const k = b.dataset.k;
+  if (k === 'ok') return submitDigits();
   setDigits(k === 'back' ? digits.slice(0, -1) : k === 'clear' ? '' : digits + k);
 });
 $('#payQ').addEventListener('input', () => setDigits($('#payQ').value));
+$('#payQ').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submitDigits(); } });
 
 function renderPay() {
   if (!payData) return;
@@ -135,17 +148,19 @@ function renderPay() {
   const c = selCar();
   $('#payPick').hidden = !!c;
   if (!c) {
-    if (digits.length < MIN_DIGITS) {
-      $('#payList').innerHTML = `<p class="pay-hint">請輸入車牌上的數字${digits ? `（再 ${MIN_DIGITS - digits.length} 碼）` : '（至少 3 碼）'}</p>`;
+    if (!searched) {
+      $('#payList').innerHTML = tooShort
+        ? `<p class="pay-hint err">請至少輸入 ${MIN_DIGITS} 個數字再按確認</p>`
+        : `<p class="pay-hint">${digits ? '輸入完請按「確認」' : '請輸入車牌上的數字，再按「確認」'}</p>`;
     } else {
-      const list = payData.cars.filter((x) => onlyDigits(x.plate).includes(digits));
+      const list = payData.cars.filter((x) => onlyDigits(x.plate).includes(searched));
       $('#payList').innerHTML = list.length
         ? `<p class="pay-hint">請點選您的車（${list.length} 台）</p><div class="pay-grid">${list.map((x) => `<button type="button" class="pay-photo" data-plate="${esc(x.plate)}" data-entry="${esc(x.entry_time)}">
             ${x.entry_photo ? `<img src="${esc(photoUrl(x.entry_photo))}" alt="${esc(x.plate)} 的進場照片" loading="lazy">` : '<div class="nophoto">沒有照片</div>'}
             <span class="pc-plate">${esc(x.plate)}</span>
             <span class="small">進場 ${esc(fmtTime(x.entry_time).slice(0, 11))}</span>
           </button>`).join('')}</div>`
-        : `<p class="pay-hint">找不到車牌有「${esc(digits)}」的車，請再確認數字，或洽櫃檯人員。</p>`;
+        : `<p class="pay-hint">找不到車牌有「${esc(searched)}」的車，請再確認數字，或洽櫃檯人員。</p>`;
     }
   }
   renderPaySel();
@@ -210,6 +225,7 @@ $('#psPay').addEventListener('click', async () => {
     const { payment: p } = await api('/api/pay', { method: 'POST', body: JSON.stringify({ plate: c.plate, entryTime: c.entry_time, fee: c.fee, at: c.at }) });
     clearSel();
     digits = '';
+    searched = '';
     $('#payQ').value = '';
     $('#payDone').hidden = false;
     $('#payDone').innerHTML = `✅ <b>${esc(p.plate)}</b> 繳費完成 ${p.fee ? money(p.fee) : '（免費）'}，可以出場<div class="small">共停 ${esc(fmtDurFull(p.minutes))}・謝謝光臨，一路順風</div>`;
