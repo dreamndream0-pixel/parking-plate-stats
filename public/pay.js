@@ -190,7 +190,7 @@ function updatePayBtn() {
   const c = selCar();
   if (!c) return;
   $('#psPay').disabled = payBusy;
-  $('#psPay').textContent = c.fee === 0 ? '✅ 放行出場' : `✅ 確認繳費 ${money(c.fee)}`;
+  $('#psPay').textContent = c.fee === 0 ? '放行出場' : `確認繳費 ${money(c.fee)}`;
 }
 function clearSel() {
   paySel = null;
@@ -253,7 +253,7 @@ function startLot(id) {
   store.set('payLot', id);
   const l = LOTS.find((x) => x.id === id);
   document.title = `繳費機｜${l.name}`;
-  $('#payTitle').textContent = `💵 繳費機・${l.name}`;
+  $('#payTitle').textContent = `繳費機・${l.name}`;
   history.replaceState(null, '', `?lot=${encodeURIComponent(id)}`);
   $('#payLotCard').hidden = true;
   $('#payMain').hidden = false;
